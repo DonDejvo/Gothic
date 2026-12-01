@@ -268,7 +268,49 @@ function buildParams() {
     h('div', { class: 'field' }, h('label', null, 'group'), h('div', { class: 'control' }, h('span', null, entry.group))),
     h('div', { class: 'field' }, h('label', null, 'generator'), h('div', { class: 'control' }, generatorSelect)),
     ...fields,
+    (entry.use ?? 'terrain') === 'terrain' ? foliageSection(entry) : null,
     h('div', { class: 'messages', id: 'messages' }),
+  );
+}
+
+/**
+ * Ground foliage of a terrain texture: where this texture is on the ground, the game grows these tufts in view, up to
+ * 150 m from the camera (engine/render/foliagePass.js). Only the recipe changes (no texture to regenerate);
+ * the world editor's Build Geometry copies the rules into world/layers.json.
+ */
+function foliageSection(entry) {
+  const cards = state.lib.textures.filter((t) => t.generator === 'card').map((t) => t.id);
+  const rules = entry.foliage ?? [];
+  const changed = () => {
+    if (!entry.foliage?.length) delete entry.foliage;
+    refreshBadges(entry.id);
+    buildParams();
+  };
+  const num = (value, min, max, step, onChange) => {
+    const box = /** @type {HTMLInputElement} */ (h('input', { type: 'number', min, max, step, value, class: 'small-number' }));
+    box.addEventListener('change', () => onChange(Math.min(max, Math.max(min, Number(box.value) || min))));
+    return box;
+  };
+  const row = (r, k) =>
+    h(
+      'div',
+      { class: 'foliage-rule' },
+      h('select', { onchange: (e) => ((r.card = e.target.value), changed()) }, ...cards.map((c) => h('option', { value: c, selected: c === r.card }, c))),
+      h('label', { title: 'tufts per square meter' }, 'per m² ', num(r.density, 0.01, 8, 0.05, (v) => ((r.density = v), changed()))),
+      h('label', { title: 'height range in meters' }, 'height ', num(r.height[0], 0.05, 3, 0.05, (v) => ((r.height[0] = v), (r.height[1] = Math.max(r.height[1], v)), changed())), ' – ', num(r.height[1], 0.05, 3, 0.05, (v) => ((r.height[1] = v), (r.height[0] = Math.min(r.height[0], v)), changed()))),
+      h('select', { title: 'tuft: upright crossed cards (grass, reeds); rosette: fronds leaning out from the center (ferns)', onchange: (e) => (e.target.value === 'rosette' ? (r.shape = 'rosette') : delete r.shape, changed()) }, h('option', { value: 'tuft', selected: r.shape !== 'rosette' }, 'tuft'), h('option', { value: 'rosette', selected: r.shape === 'rosette' }, 'rosette')),
+      h('label', { title: 'grows only at lakes and rivers (the shore map from Build Geometry): reeds, cattails' }, h('input', { type: 'checkbox', checked: !!r.shore, onchange: (e) => (e.target.checked ? (r.shore = true) : delete r.shore, changed()) }), ' only near water'),
+      h('button', { class: 'small', title: 'Remove this foliage', onclick: () => (entry.foliage.splice(k, 1), changed()) }, '✕'),
+    );
+  return h(
+    'div',
+    { class: 'foliage' },
+    h('h3', null, 'Ground foliage'),
+    h('p', { class: 'dim' }, 'Grows where this texture is on the ground, in view up to 150 m from the camera (full density up to 15 m, thinner beyond). Run Build Geometry in the world editor to use changes in the game.'),
+    ...rules.map(row),
+    rules.length < 4
+      ? h('button', { onclick: () => ((entry.foliage = [...rules, { card: cards[0], density: 1, height: [0.3, 0.6] }]), changed()) }, '+ Add Foliage')
+      : null,
   );
 }
 

@@ -1,7 +1,8 @@
 // Frame order:
-//   without objects: terrain -> caves -> sky -> water, one render pass;
+//   foliage placement (compute) first, then
+//   without objects: terrain -> caves -> foliage -> sky -> water, one render pass;
 //   with objects:    pass 1 terrain + caves (depth kept) -> Hi-Z pyramid + object cull (compute)
-//                    -> pass 2 objects + sky + water.
+//                    -> pass 2 objects + foliage + sky + water.
 // Water is blended over everything opaque and the sky, so it comes last (debug drawings after it).
 
 import { FrameUniforms } from './frame.js';
@@ -11,6 +12,7 @@ import { SkyPass } from './skyPass.js';
 import { ObjectPass } from './objectPass.js';
 import { HiZ } from './hiz.js';
 import { WaterPass } from './waterPass.js';
+import { FoliagePass } from './foliagePass.js';
 
 export class Renderer {
   /**
@@ -34,6 +36,8 @@ export class Renderer {
     this.water = new WaterPass(gpu.device, gpu.format, this.frame);
     this.water.setTerrain(this.terrain);
     this.water.groundAt = (x, z) => heightmap.sample(x, z);
+    this.foliage = new FoliagePass(gpu.device, gpu.format, this.frame);
+    this.foliage.setTerrain(this.terrain, heightmap);
     /** debug: show this Hi-Z level full-screen (-1 = off) */
     this.showHizLevel = -1;
     this.near = 0.1;
@@ -54,6 +58,7 @@ export class Renderer {
     this.caves.setTerrain(this.terrain);
     this.water.setTerrain(this.terrain);
     this.water.groundAt = (x, z) => heightmap.sample(x, z);
+    this.foliage.setTerrain(this.terrain, heightmap);
   }
 
   /** Cave entrances to cut out of the terrain. */
@@ -93,6 +98,7 @@ export class Renderer {
     if (withObjects && cullObjects) this.objects.selectCandidates(planes, planeCount);
 
     const encoder = this.device.createCommandEncoder();
+    this.foliage.place(encoder); // grass etc. for this frame's view (compute, before the render passes)
     const color = colorTexture.createView();
     const depthView = depth.createView();
     const pass = encoder.beginRenderPass({
@@ -116,7 +122,9 @@ export class Renderer {
     this.caves.draw(pass, planes, planeCount);
     let objectCalls = 0;
     let waterCalls = 0;
+    let foliageCalls = 0;
     if (!withObjects) {
+      foliageCalls = this.foliage.draw(pass);
       this.sky.draw(pass);
       waterCalls = this.water.draw(pass, planes, planeCount);
       pass.end();
@@ -132,6 +140,7 @@ export class Renderer {
       });
       pass2.setBindGroup(0, this.frame.bindGroup);
       objectCalls = this.objects.draw(pass2);
+      foliageCalls = this.foliage.draw(pass2);
       this.sky.draw(pass2);
       waterCalls = this.water.draw(pass2, planes, planeCount);
       objectCalls += this.objects.drawDebug(pass2);
@@ -140,6 +149,7 @@ export class Renderer {
     }
     this.device.queue.submit([encoder.finish()]);
     if (withObjects) this.objects.afterSubmit();
-    this.drawCalls = this.terrain.drawCalls + this.caves.drawn + objectCalls + waterCalls + 1;
+    this.foliage.afterSubmit();
+    this.drawCalls = this.terrain.drawCalls + this.caves.drawn + objectCalls + foliageCalls + waterCalls + 1;
   }
 }

@@ -6,7 +6,8 @@ import { emptyManifest, recipeHash } from '@engine/io/manifest.js';
 import { loadTerrainSurface } from '@engine/render/terrainSurface.js';
 import { TextureGenerator } from '@gen/materials/generators.js';
 import { exportTexture, textureExportStatus } from '@gen/materials/export.js';
-import { MODEL_SCHEMAS, buildModelMesh, checkModelParams, modelTextures, resolveModelParams } from '@gen/models/schemas.js';
+import { MODEL_SCHEMAS, buildModel, buildModelMesh, checkCollider, checkModelParams, modelTextures, resolveModelParams } from '@gen/models/schemas.js';
+import { COLLIDER_TYPES, colliderLines } from '@gen/models/collider.js';
 import { ImpostorBaker } from '@gen/models/impostor.js';
 import { modelIndexEntry } from '@gen/models/index.js';
 import { expandModels } from '@gen/models/index.js';
@@ -135,7 +136,7 @@ function renderList() {
   for (const entry of state.recipe.models) {
     if (entry.generator !== group) {
       group = entry.generator;
-      rows.push(h('div', { class: 'group-title' }, { tree: 'Trees', rock: 'Rocks', wood: 'Dead wood', plant: 'Plants' }[group] ?? group));
+      rows.push(h('div', { class: 'group-title' }, { tree: 'Trees', rock: 'Rocks', wood: 'Dead wood', plant: 'Plants', mushroom: 'Mushrooms', roots: 'Cave roots' }[group] ?? group));
     }
     const st = entryStatus(entry);
     const box = h('input', {
@@ -185,22 +186,25 @@ async function rebuildPreview(reframe = false) {
   const variants = variantsOf(entry);
   const shown = state.variant < 0 ? variants : [variants[Math.min(state.variant, variants.length - 1)]];
   const t0 = performance.now();
-  // the group's impostor is baked from its first variant (like the export)
-  const firstMesh = buildModelMesh(variants[0], layerOf);
-  const impostorSphere = modelIndexEntry(variants[0], '', firstMesh.bounds).sphere;
+  // every variant has its own impostor (like the export)
   const built = shown.map((v) => {
-    const mesh = buildModelMesh(v, layerOf);
-    return { mesh, shading: shadingOf(v, mesh), sphere: modelIndexEntry(v, '', mesh.bounds).sphere, impostorSphere };
+    const { mesh, collider } = buildModel(v, layerOf);
+    const sphere = modelIndexEntry(v, '', mesh.bounds).sphere;
+    return { mesh, collider, shading: shadingOf(v, mesh), sphere, impostorSphere: sphere };
   });
   const ms = performance.now() - t0;
   const b = built[0].mesh.bounds;
   const spacing = Math.max(b[3] - b[0], b[5] - b[2]) * 1.15;
   preview.setModels(built, spacing);
+  preview.setColliders(built.map((it) => colliderLines(it.collider)), spacing);
   if (reframe) preview.frame_(b, built.length, spacing);
-  $('stats').textContent = `${built[0].mesh.indices.length / 3} triangles · ${(b[4] - b[1]).toFixed(1)} m tall · built in ${ms.toFixed(0)} ms${state.impostor ? ' · impostor (from ' + entry.impostorFrom + ' m in the game)' : ''}`;
+  const shapes = built[0].collider.shapes;
+  const colliderText = shapes.length ? `collider: ${shapes.map((s) => s.type).join(' + ')}` : 'no collider (walk through)';
+  $('stats').textContent = `${built[0].mesh.indices.length / 3} triangles · ${(b[4] - b[1]).toFixed(1)} m tall · ${colliderText} · built in ${ms.toFixed(0)} ms${state.impostor ? ' · impostor (from ' + entry.impostorFrom + ' m in the game)' : ''}`;
   if (state.impostor && state.surface) {
-    const atlas = await baker.bakeRaw(firstMesh, impostorSphere, state.surface);
-    if (token === previewToken) preview.setImpostors([atlas]);
+    const atlases = [];
+    for (const it of built) atlases.push(await baker.bakeRaw(it.mesh, it.sphere, state.surface));
+    if (token === previewToken) preview.setImpostors(atlases);
   }
 
   const vbar = $('variants');
@@ -211,7 +215,7 @@ async function rebuildPreview(reframe = false) {
   );
   $('lods').replaceChildren(
     ...[false, true].map((imp) =>
-      h('button', { class: state.impostor === imp ? 'active' : '', title: imp ? 'bake the group impostor now (side + top picture of the first variant) and show it like the game does far away; orbit to see the views blend' : 'the full mesh', onclick: () => ((state.impostor = imp), rebuildPreview(), renderAll()) }, imp ? 'Impostor' : 'Mesh'),
+      h('button', { class: state.impostor === imp ? 'active' : '', title: imp ? 'bake the impostors now (8 side pictures + 1 from above, per variant) and show them like the game does far away; orbit to see the views blend' : 'the full mesh', onclick: () => ((state.impostor = imp), rebuildPreview(), renderAll()) }, imp ? 'Impostor' : 'Mesh'),
     ),
   );
 }
@@ -231,14 +235,51 @@ function renderParams() {
   const fields = Object.entries(schema.params).map(([key, def]) => paramField(key, def, p[key], (v) => set(key, v)));
   const layers = new Set(state.lib.textures.map((t) => t.id));
   const { errors, warnings } = checkModelParams(entry.generator, entry.params, entry.id, layers);
+  errors.push(...checkCollider(entry.collider, entry.id));
   el.replaceChildren(
     h('h2', null, entry.id),
     h('p', { class: 'about' }, schema.about),
     field('variants', numberControl({ min: 1, max: 8, step: 1 }, entry.variants ?? 1, (v) => ((entry.variants = Math.round(v)), changed())), 'each variant uses seed + 1'),
     field('impostor from (m)', numberControl({ min: 10, max: 1000, step: 5 }, entry.impostorFrom ?? 120, (v) => ((entry.impostorFrom = v), changed())), 'closer: the full mesh; farther: the baked impostor'),
     ...fields,
+    colliderSection(entry),
     h('ul', { class: 'tex-list' }, ...modelTextures(entry).map((t) => h('li', null, h('span', null, t), h('span', { class: `badge ${textureStatus(t) === 'ok' ? 'ok' : textureStatus(t) === 'stale' ? 'stale' : 'missing'}` }, { ok: 'Up to date', stale: 'Outdated', missing: 'Not exported' }[textureStatus(t)] ?? textureStatus(t))))),
     errors.length || warnings.length ? h('div', { class: 'messages' }, [...errors, ...warnings].join('\n')) : null,
+  );
+}
+
+/**
+ * Collider of the model (what the player bumps into in the game, engine/physics): Auto = made by the generator
+ * (trunks, logs, big mushrooms: capsules; rocks: convex hull; plants: none), or set by hand.
+ */
+function colliderSection(entry) {
+  const c = entry.collider ?? { type: 'auto' };
+  const set = (next) => {
+    if (next.type === 'auto') delete entry.collider;
+    else entry.collider = next;
+    changed();
+  };
+  const about = {
+    auto: 'made by the generator: trunks / logs / big mushroom stems = capsules, rocks = convex hull, plants = none',
+    none: 'nothing: the player walks through it',
+    capsule: 'one upright capsule at the origin (radius, height)',
+    box: 'a box: the model bounds x fit',
+    hull: 'convex hull of the whole model (max 32 corners)',
+    mesh: 'the model\'s own triangles: exact, but slower to collide with',
+  };
+  return h(
+    'div',
+    { class: 'collider' },
+    h('h3', null, 'Collider'),
+    field(
+      'type',
+      h('select', { onchange: (e) => (set({ type: e.target.value }), renderParams()) }, ...COLLIDER_TYPES.map((t) => h('option', { value: t, selected: t === c.type }, t))),
+      about[c.type],
+    ),
+    c.type === 'capsule' ? field('radius (m)', numberControl({ min: 0.02, max: 5, step: 0.01 }, c.radius ?? 0.3, (v) => set({ ...c, radius: v }))) : null,
+    c.type === 'capsule' ? field('height (m)', numberControl({ min: 0.1, max: 40, step: 0.05 }, c.height ?? 2, (v) => set({ ...c, height: v }))) : null,
+    c.type === 'box' ? field('fit', numberControl({ min: 0.1, max: 1.5, step: 0.05 }, c.fit ?? 0.9, (v) => set({ ...c, fit: v })), 'box = model bounds x this') : null,
+    h('label', { class: 'dim' }, h('input', { type: 'checkbox', checked: preview.showCollider, onchange: (e) => (preview.showCollider = e.target.checked) }), ' Show collider (orange wireframe)'),
   );
 }
 

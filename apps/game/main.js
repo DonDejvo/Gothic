@@ -3,6 +3,11 @@ import { loadGrid } from '@engine/io/grid.js';
 import { parseMesh } from '@engine/io/mesh.js';
 import { loadObjects } from '@engine/io/objects.js';
 import { loadWater } from '@engine/io/water.js';
+import { loadHorizon } from '@engine/io/horizon.js';
+import { advanceHours, dayLight } from '@engine/world/dayCycle.js';
+import { PhysicsWorld } from '@engine/physics/world.js';
+import { Character } from '@engine/physics/character.js';
+import { EYE_HEIGHT, WalkController } from '@engine/camera/walkController.js';
 import { base64ToBytes } from '@engine/io/base64.js';
 import { Heightmap } from '@engine/world/heightmap.js';
 import { TerrainQuadtree } from '@engine/world/quadtree.js';
@@ -18,7 +23,6 @@ import { DebugOverlay } from '@engine/render/debug/overlay.js';
 import { QuadtreeMap } from '@engine/render/debug/quadtreeMap.js';
 
 const WORLD_SIZE = 2048;
-const MAX_PIXEL_RATIO = 1.5; // phones have 3x screens; rendering all those pixels costs too much
 
 const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('view'));
 const message = /** @type {HTMLElement} */ (document.getElementById('message'));
@@ -56,9 +60,18 @@ async function main() {
   if (!splat || !layers) console.warn('No splat map / layers.json: export the terrain from the world editor. Showing one plain color.');
   const surface = await loadTerrainSurface(gpu.device, layers ?? { layers: [], size: 4, tileMeters: 4 });
   const renderer = new Renderer(gpu, heightmap, surface, splat);
+  // ground foliage: each terrain texture's rules + the card pictures (world/layers.json, from Build Geometry)
+  if (layers?.foliageCards?.length) {
+    const cards = await loadTerrainSurface(gpu.device, { layers: layers.foliageCards, size: layers.size, tileMeters: 1, maxLayers: 256 });
+    renderer.foliage.setFoliage(layers, cards);
+    const shore = await loadGrid('/assets/world/shore').catch(() => null); // where reeds etc. grow (near water)
+    if (shore) renderer.foliage.setShore({ width: shore.header.width, height: shore.header.height, data: /** @type {Uint8Array} */ (shore.data) });
+  }
 
   message.textContent = 'Loading caves…';
-  const caves = await loadCaves(renderer);
+  // collisions: terrain (with the cave entrance holes), cave meshes, placed objects' colliders
+  const physics = new PhysicsWorld(heightmap);
+  const caves = await loadCaves(renderer, physics);
   await loadBakedLights(renderer);
   message.textContent = 'Loading objects…';
   const objects = await loadObjects(gpu.device);
@@ -66,7 +79,9 @@ async function main() {
     renderer.objects.setTextures(objects.textures);
     if (objects.impostors) renderer.objects.setImpostors(objects.impostors);
     renderer.objects.setObjects(objects.placed, objects.models);
+    physics.setObjects(objects.placed, objects.models);
   }
+  renderer.frame.setHorizon(await loadHorizon()); // terrain shadows (Build Lighting)
   const water = await loadWater(gpu.device);
   if (water) {
     renderer.water.setSurface(water.surface);
@@ -84,9 +99,26 @@ async function main() {
     camera.position[1] = heightmap.sample(camera.position[0], camera.position[2]) + 60;
     camera.pitch = -0.2;
   }
-  const controller = new FlyController();
+  const fly = new FlyController();
+  const character = new Character(physics);
+  character.place([camera.position[0], camera.position[1] - EYE_HEIGHT, camera.position[2]]);
+  const walk = new WalkController(character);
+  // Walk (default) or Fly: F, or the debug panel; on touch screens a Jump button
+  const jumpButton = document.createElement('button');
+  jumpButton.className = 'jump-button';
+  jumpButton.textContent = 'Jump';
+  jumpButton.addEventListener('touchstart', (e) => {
+    e.stopPropagation();
+    walk.jumpPressed = true;
+  }, { passive: true });
+  jumpButton.addEventListener('click', () => (walk.jumpPressed = true));
+  document.body.append(jumpButton);
   const input = new Input(canvas);
   const overlay = new DebugOverlay();
+  addEventListener('keydown', (e) => {
+    if (e.code !== 'KeyF' || e.repeat || /** @type {HTMLElement} */ (e.target).closest?.('input, select, textarea')) return;
+    overlay.setValue('cameraMode', overlay.settings.cameraMode === 1 ? 0 : 1);
+  });
   const torch = new Torch({ withButton: true }); // L key or the on-screen button
   const map = new QuadtreeMap(WORLD_SIZE);
   // the debug camera stays above the ground, except inside a cave's box (so you can fly in)
@@ -101,14 +133,28 @@ async function main() {
   message.hidden = true;
   Object.assign(globalThis, { game: { camera, renderer, heightmap } }); // for poking around in the browser console
 
+  let mode = 0; // last frame's camera mode (0 walk, 1 fly)
+  // time of day: runs on its own (24 real minutes per day); the debug slider jumps to a time
+  let hours = overlay.settings.timeOfDay;
+  let sliderHours = hours;
+  let lastShown = 0;
+
   startLoop((dt, time) => {
     const t0 = performance.now();
     resizeCanvas();
     camera.aspect = canvas.width / canvas.height;
 
     input.poll();
-    controller.speed = overlay.settings.speed;
-    controller.update(dt, input, camera, world);
+    const walking = overlay.settings.cameraMode === 0;
+    jumpButton.hidden = !walking || !('ontouchstart' in window);
+    if (walking) {
+      if (mode !== 0) character.place([camera.position[0], camera.position[1] - EYE_HEIGHT, camera.position[2]]); // land where the fly camera was
+      walk.update(dt, input, camera);
+    } else {
+      fly.speed = overlay.settings.speed;
+      fly.update(dt, input, camera, world);
+    }
+    mode = overlay.settings.cameraMode;
     camera.update();
 
     if (!overlay.settings.freezeCulling) {
@@ -117,6 +163,14 @@ async function main() {
       renderer.terrain.setSquares(squares, squareCount);
     }
 
+    if (overlay.settings.timeOfDay !== sliderHours) hours = sliderHours = overlay.settings.timeOfDay; // moved by hand
+    hours = advanceHours(hours, dt, overlay.settings.timeSpeed);
+    if (time - lastShown > 0.5) {
+      lastShown = time;
+      overlay.setValue('timeOfDay', Math.round(hours * 4) / 4);
+      sliderHours = overlay.settings.timeOfDay;
+    }
+    renderer.frame.setDayLight(dayLight(hours));
     renderer.frame.update(camera, time, overlay.settings);
     renderer.frame.setLights(torch.lights(camera.position));
     renderer.objects.settings.occlusion = overlay.settings.occlusion;
@@ -124,6 +178,8 @@ async function main() {
     renderer.objects.settings.showObjectBoxes = overlay.settings.showObjectBoxes;
     renderer.showHizLevel = overlay.settings.showHiz ? overlay.settings.hizLevel : -1;
     renderer.near = camera.near;
+    renderScale = overlay.settings.renderScale;
+    renderer.foliage.radius = overlay.settings.foliageRadius;
     renderer.render(planes, planeCount, { cullObjects: !overlay.settings.freezeCulling });
 
     map.visible = overlay.settings.showMap;
@@ -131,11 +187,14 @@ async function main() {
 
     const p = camera.position;
     overlay.update(performance.now() - t0, {
-      Resolution: `${canvas.width}×${canvas.height}`,
+      Mode: walking ? `Walk${character.grounded ? '' : ' (in the air)'} (F = fly)` : 'Fly (F = walk)',
+      Time: `${String(Math.floor(hours)).padStart(2, '0')}:${String(Math.floor((hours % 1) * 60)).padStart(2, '0')}${overlay.settings.timeSpeed === 0 ? ' (paused)' : overlay.settings.timeSpeed > 1 ? ` (${overlay.settings.timeSpeed}x)` : ''}`,
+      Resolution: `${canvas.width}×${canvas.height} (scale ${Math.min(devicePixelRatio, renderScale).toFixed(2)} of ${devicePixelRatio.toFixed(2)})`,
       'Draw calls': renderer.drawCalls,
       'Terrain tiles': `${squareCount} drawn (${renderer.terrain.holeSquares} with cave holes), ${quadtree.stats.culled} frustum culled`,
       'Terrain tris': `${((squareCount * renderer.terrain.indexCount) / 3 / 1000).toFixed(0)}k`,
       Caves: `${renderer.caves.drawn} / ${caves.length} drawn`,
+      Foliage: renderer.foliage.ready ? `${renderer.foliage.count} tufts in view (${renderer.foliage.cells} cells checked, ${renderer.foliage.radius} m)` : 'none',
       Water: renderer.water.mesh ? `${renderer.water.mesh.count / 3} tris, ${renderer.water.drawn ? 'drawn' : 'frustum culled'}` : 'none',
       ...objectStats(renderer.objects),
       Textures: surface.missing.length ? `${surface.missing.length} missing (shown as flat color)` : 'all loaded',
@@ -157,7 +216,7 @@ function objectStats(objects) {
     Objects: `${objects.count} total`,
     '  Frustum culled': `${objects.count - s.candidates} (BVH, ${objects.bvh?.stats.visited ?? 0} nodes tested)`,
     '  Occluded': `${s.candidates - drawn} (Hi-Z)`,
-    '  Visible': `${drawn} = ${s.perLevel[0]} meshes + ${s.perLevel[1]} impostors`,
+    '  Visible': `${drawn} = ${s.perLevel[0]} meshes (${s.clusters} clusters of 64 triangles) + ${s.perLevel[1]} impostors`,
   };
 }
 
@@ -166,7 +225,7 @@ function objectStats(objects) {
  * entrance hole (no hole into nothing).
  * @returns {Promise<number[][]>} bounds of the loaded caves
  */
-async function loadCaves(renderer) {
+async function loadCaves(renderer, physics) {
   const res = await fetch('/assets/world/caves.json').catch(() => null);
   if (!res?.ok || !(res.headers.get('content-type') ?? '').includes('json')) return [];
   const info = await res.json();
@@ -179,11 +238,14 @@ async function loadCaves(renderer) {
       console.warn(`cave mesh missing: ${c.mesh}`);
       continue;
     }
-    renderer.caves.setCave({ id: c.id, mesh: parseMesh(await r.arrayBuffer()) });
+    const mesh = parseMesh(await r.arrayBuffer());
+    renderer.caves.setCave({ id: c.id, mesh });
+    physics.addMesh(mesh);
     if (c.hole) holes.push({ ...c.hole, data: base64ToBytes(c.hole.data) });
     bounds.push(c.bounds);
   }
   renderer.setHoles(holes);
+  physics.setHoles(holes);
   return bounds;
 }
 
@@ -202,8 +264,11 @@ async function loadBakedLights(renderer) {
   renderer.setBakedLight(info.patches.map((p) => ({ ...p, data: base64ToBytes(p.data) })));
 }
 
+/** pixels rendered per CSS pixel: the debug panel's Render scale, never more than the screen has */
+let renderScale = 2;
+
 function resizeCanvas() {
-  const ratio = Math.min(devicePixelRatio, MAX_PIXEL_RATIO);
+  const ratio = Math.min(devicePixelRatio, renderScale);
   const w = Math.max(1, Math.round(canvas.clientWidth * ratio));
   const h = Math.max(1, Math.round(canvas.clientHeight * ratio));
   if (canvas.width !== w || canvas.height !== h) {

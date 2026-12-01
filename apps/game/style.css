@@ -103,3 +103,16 @@ body {
   margin-left: 20px;
   opacity: 0.6;
 }
+
+.jump-button {
+  position: fixed;
+  right: calc(16px + env(safe-area-inset-right, 0px));
+  bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  padding: 14px 18px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.45);
+  color: #f0e6d0;
+  font: 600 15px system-ui, sans-serif;
+  z-index: 20;
+}

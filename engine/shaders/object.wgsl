@@ -4,11 +4,14 @@
 #include "common/lighting.wgsl"
 #include "common/objects.wgsl"
 
-// Placed objects. One indirect draw per (model, LOD): instance i of the draw is object
-// visible[list.base + i] (the list the cull pass filled).
+// Placed objects, full mesh. ONE indirect draw per shading variant for ALL models: every instance of the draw is
+// one CLUSTER (64 triangles = 192 vertices) of one object: entry visible[list.base + i] = (object << 12) | cluster
+// (the cull pass filled the list). There is no vertex buffer: the vertex shader reads the vertex itself from the
+// shared buffers of all models ("vertex pulling"):
+//   object -> its model -> the cluster's triangles in the shared index buffer -> the vertex in the shared vertex buffer.
 //
-// Vertex layout (gen/models/meshBuilder.js): position, normal, uv, extra = (texture layer, wind 0..255,
-// AO 0..255, flags). Three variants of this shader (SHADING, picked per model):
+// Vertex layout (gen/models/meshBuilder.js, 28 bytes = 7 x u32): position 3 x f32, normal snorm8x4, uv 2 x f32,
+// extra 4 bytes = (texture layer, wind 0..255, AO 0..255, flags). Three variants of this shader (SHADING, per model):
 //   0 opaque:    uv-mapped (bark, cut wood), no transparency
 //   1 cutout:    uv-mapped + alpha test (tree crowns, plants: card pixels with alpha < 0.5 are dropped)
 //   2 triplanar: rocks (texture from three sides, normal-mapped like the cave walls; uv.x = repeats per meter)
@@ -17,22 +20,37 @@
 override SHADING: u32 = 0u;
 
 struct ListInfo {
-  base: u32, // first slot of this (model, LOD) list in `visible`
+  base: u32, // first slot of this draw's list in `visible`
 }
 
 @group(1) @binding(0) var<storage, read> instances: array<Instance>;
 @group(1) @binding(1) var<storage, read> visible: array<u32>;
 @group(1) @binding(2) var<uniform> list: ListInfo;
+@group(1) @binding(3) var<storage, read> models: array<Model>;
+@group(1) @binding(4) var<storage, read> vertices: array<u32>; // all models' vertices, 7 u32 each
+@group(1) @binding(5) var<storage, read> indices: array<u32>;  // all models' triangles, as indices into `vertices`
 
 @group(2) @binding(0) var albedoTex: texture_2d_array<f32>; // rgb = color (sRGB), a = height or (cards) coverage
 @group(2) @binding(1) var normalTex: texture_2d_array<f32>; // normal x/y, roughness, AO
 @group(2) @binding(2) var texSampler: sampler;
 
 struct VsIn {
-  @location(0) position: vec3f,
-  @location(1) normal: vec4f,
-  @location(2) uv: vec2f,
-  @location(3) extra: vec4<u32>,
+  position: vec3f,
+  normal: vec4f,
+  uv: vec2f,
+  extra: vec4<u32>,
+}
+
+// one vertex from the shared buffer, unpacked the way the vertex-buffer formats used to do it
+fn fetchVertex(v: u32) -> VsIn {
+  let o = v * 7u;
+  var r: VsIn;
+  r.position = vec3f(bitcast<f32>(vertices[o]), bitcast<f32>(vertices[o + 1u]), bitcast<f32>(vertices[o + 2u]));
+  r.normal = unpack4x8snorm(vertices[o + 3u]);
+  r.uv = vec2f(bitcast<f32>(vertices[o + 4u]), bitcast<f32>(vertices[o + 5u]));
+  let e = vertices[o + 6u];
+  r.extra = vec4<u32>(e & 255u, (e >> 8u) & 255u, (e >> 16u) & 255u, e >> 24u);
+  return r;
 }
 
 struct VsOut {
@@ -46,6 +64,7 @@ struct VsOut {
   @location(6) localNormal: vec3f,
   @location(7) @interpolate(flat) yaw: f32,
   @location(8) @interpolate(flat) flags: u32,
+  @location(9) @interpolate(flat) daylight: f32, // 1 outside, toward 0 deep in a cave
 }
 
 // Wind: the whole object leans with slow gusts, the tips flutter faster. weight 0 = never moves.
@@ -59,9 +78,17 @@ fn windOffset(world: vec3f, weight: f32, scale: f32) -> vec3f {
 }
 
 @vertex
-fn vs(input: VsIn, @builtin(instance_index) instance: u32) -> VsOut {
-  let inst = instances[visible[list.base + instance]];
+fn vs(@builtin(vertex_index) corner: u32, @builtin(instance_index) instance: u32) -> VsOut {
   var o: VsOut;
+  let entry = visible[list.base + instance];
+  let inst = instances[entry >> CLUSTER_BITS];
+  let m = models[inst.model];
+  let triangle = (entry & ((1u << CLUSTER_BITS) - 1u)) * CLUSTER_TRIANGLES + corner / 3u;
+  if (triangle >= m.triangleCount) {
+    o.clip = vec4f(0.0, 0.0, 0.0, 1.0); // padding after the model's last triangle: zero-size, nothing drawn
+    return o;
+  }
+  let input = fetchVertex(indices[m.firstIndex + triangle * 3u + corner % 3u]);
   let local = input.position * inst.scale;
   var world = inst.pos + rotateYaw(local, inst.yaw);
   world += windOffset(world, f32(input.extra.y) / 255.0, inst.scale);
@@ -70,6 +97,7 @@ fn vs(input: VsIn, @builtin(instance_index) instance: u32) -> VsOut {
   o.normal = rotateYaw(input.normal.xyz, inst.yaw);
   o.localNormal = input.normal.xyz;
   o.yaw = inst.yaw;
+  o.daylight = 1.0 - inst.dark;
   o.flags = input.extra.w;
   o.uv = input.uv;
   o.layer = input.extra.x;
@@ -83,9 +111,28 @@ fn tilt(t: vec4f) -> vec2f {
   return t.rg * 2.0 - 1.0;
 }
 
+// Normal mapping for uv-mapped surfaces (bark, cut wood, leaf cards) without tangents in the mesh: the directions
+// in which u and v grow on the surface are worked out per pixel from how the world position and the uv change
+// between neighbouring pixels (dpdx / dpdy). t = the normal map's tilt along +u, +v.
+fn bumpUv(n: vec3f, world: vec3f, uv: vec2f, t: vec2f, dp1: vec3f, dp2: vec3f, duv1: vec2f, duv2: vec2f) -> vec3f {
+  let dp2perp = cross(dp2, n);
+  let dp1perp = cross(n, dp1);
+  let tu = dp2perp * duv1.x + dp1perp * duv2.x; // direction of growing u
+  let tv = dp2perp * duv1.y + dp1perp * duv2.y; // direction of growing v
+  let scale = inverseSqrt(max(max(dot(tu, tu), dot(tv, tv)), 1e-20));
+  return normalize(n + (tu * t.x + tv * t.y) * scale * BUMP_UV);
+}
+
+const BUMP_UV = 1.6; // how strongly the bark / wood normal maps tilt the surface
+
 @fragment
 fn fs(input: VsOut) -> @location(0) vec4f {
   var n = normalize(input.normal);
+  // screen-space changes (needed by bumpUv; taken here, before any branch or discard)
+  let dp1 = dpdx(input.world);
+  let dp2 = dpdy(input.world);
+  let duv1 = dpdx(input.uv);
+  let duv2 = dpdy(input.uv);
   var albedo: vec3f;
   var ao = input.ao;
   if (SHADING == 2u) {
@@ -103,7 +150,7 @@ fn fs(input: VsOut) -> @location(0) vec4f {
     let tY = tilt(nY);
     let tZ = tilt(nZ);
     let detail = vec3f(0.0, tX.y, tX.x) * w.x + vec3f(tY.x, 0.0, tY.y) * w.y + vec3f(tZ.x, tZ.y, 0.0) * w.z;
-    n = rotateYaw(normalize(nl + detail), input.yaw);
+    n = rotateYaw(normalize(nl + detail * BUMP_UV), input.yaw); // same strength as bark: rough rock
     ao *= nX.a * w.x + nY.a * w.y + nZ.a * w.z;
     albedo = c;
   } else {
@@ -122,9 +169,11 @@ fn fs(input: VsOut) -> @location(0) vec4f {
     }
     albedo = a.rgb;
     ao *= nm.a;
+    n = bumpUv(n, input.world, input.uv, tilt(nm), dp1, dp2, duv1, duv2);
   }
   albedo = pow(albedo, vec3f(2.2)); // sRGB -> linear
-  var color = shade(albedo, n, ao, input.world, 1.0, vec3f(0.0));
-  color = applyFog(color, input.world);
+  // in caves like the cave walls (cave.wgsl): less sun / sky light the deeper, and the outdoor fog fades out
+  var color = shade(albedo, n, ao, input.world, input.daylight, vec3f(0.0));
+  color = mix(color, applyFog(color, input.world), input.daylight);
   return vec4f(toDisplay(color), 1.0);
 }

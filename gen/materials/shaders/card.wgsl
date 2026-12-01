@@ -186,11 +186,14 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
       let c = vec2f(x0 + lean * 0.2, 0.99 - height * 0.5);
       let w = size * select(0.05, 0.09, reeds) * (0.7 + 0.6 * rnd(ku, 2u, 16u));
       _ = blade(p, a, c, b, w, tint(P[0].rgb, ku, 17u), 0.4 + 0.2 * rnd(ku, 2u, 18u));
-      if (reeds && rnd(ku, 2u, 19u) < 0.45) {
-        // cattail head: a brown capsule on the upper part
+      if (reeds && rnd(ku, 2u, 19u) < 0.3) {
+        // cattail head on the upper part: a slim rounded spindle (width follows an ellipse along the head, so
+        // both ends are round, not a flat-ended block), slightly mottled
         let d = curveDist(p, a, c, b);
-        let onHead = smoothstep(0.62, 0.66, d.y) * (1.0 - smoothstep(0.84, 0.88, d.y));
-        put(coverage(w * 0.4, d.x) * onHead, 0.9, accent * (0.8 + 0.3 * rnd(ku, 2u, 20u)));
+        let t = (d.y - 0.75) / 0.12; // -1..1 along the head
+        let r = w * 0.22 * sqrt(max(1.0 - t * t, 0.0));
+        let mottle = 0.85 + 0.3 * n01(fbm(p * 3.0, 24, 2, 21u));
+        put(coverage(r, d.x), 0.9, accent * (0.8 + 0.25 * rnd(ku, 2u, 20u)) * mottle);
       }
     }
     if (shape == 5u) {

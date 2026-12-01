@@ -34,7 +34,7 @@ export const SCHEMAS = {
     },
   },
   soil: {
-    version: 1,
+    version: 2,
     about: 'Ground: dirt, forest floor, mud, sand. Debris adds needles, leaves, pebbles, cracks, wheel ruts or puddles.',
     params: {
       seed,
@@ -94,7 +94,7 @@ export const SCHEMAS = {
     },
   },
   card: {
-    version: 2,
+    version: 4,
     about: 'Cut-out cards for crowns and plants (alpha, no tiling): needle tufts, leaf clusters, fern fronds, reeds, grass, flowers. Attach point = bottom middle.',
     params: {
       seed,
@@ -108,6 +108,21 @@ export const SCHEMAS = {
       spread: num(0.6, 0, 1),
       bend: num(0.3, 0, 1),
       dryness: num(0.05, 0, 1),
+      bumpiness: num(4, 0, 20, 0.5),
+    },
+  },
+  cap: {
+    version: 1,
+    about: 'Mushroom caps (u = around, tiles; v = from the top center to the rim): base color with radial streaks, optional round spots, darker rim.',
+    params: {
+      seed,
+      baseColor: color('#5a3c24'),
+      colorVariation: num(0.15, 0, 0.5),
+      spotColor: color('#d8d0c0'),
+      spots: num(0, 0, 1),
+      spotCells: num(10, 2, 30, 1),
+      spotSize: num(0.5, 0.1, 0.9),
+      rimColor: color('#2e2016'),
       bumpiness: num(4, 0, 20, 0.5),
     },
   },

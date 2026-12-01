@@ -1,17 +1,17 @@
-// Impostor baking (model lab): photograph a model from 2 directions (engine/shaders/common/impostorViews.wgsl):
-// from the side at eye height and from straight above, 128 px each, side by side in a 256 x 128 atlas.
+// Impostor baking (model lab): photograph a model from 9 directions (engine/shaders/common/impostorViews.wgsl):
+// 8 from the side at eye height (every 45°) and 1 from straight above, 64 px each, in one row: a 576 x 64 atlas.
 //   color atlas:  albedo (sRGB, AO multiplied in) + coverage; transparent = 0 everywhere
 //   normal atlas: normal relative to the picture (right, up, toward the camera) * 0.5 + 0.5, depth
-// Each view is an orthographic picture of the bounding sphere. The game shows the side picture on a quad that
-// always faces the camera and fades in the top picture when looking down (impostor.wgsl).
-// One impostor per model group (all variants share it).
+// Each view is an orthographic picture of the bounding sphere. The game shows the 2 nearest side pictures on an
+// upright quad facing the camera, and the top picture on a flat quad when looking down (impostor.wgsl).
+// Every model variant has its own impostor.
 
 import { createShaderModule } from '../../engine/gpu/shaders.js';
 import { encodePng } from '../../engine/io/png.js';
 
-export const IMPOSTOR_VIEWS = 2;
-export const IMPOSTOR_COLUMNS = 2;
-export const IMPOSTOR_CELL = 128;
+export const IMPOSTOR_VIEWS = 9;
+export const IMPOSTOR_COLUMNS = 9;
+export const IMPOSTOR_CELL = 64;
 export const IMPOSTOR_WIDTH = IMPOSTOR_COLUMNS * IMPOSTOR_CELL;
 export const IMPOSTOR_HEIGHT = IMPOSTOR_CELL;
 const CELL = IMPOSTOR_CELL;
@@ -19,7 +19,9 @@ const SLOT = 256;
 
 // same as impostorViewDir in impostorViews.wgsl
 function viewDir(v) {
-  return v === 1 ? [0, 1, 0] : [1, 0, 0];
+  if (v === 8) return [0, 1, 0];
+  const a = (v * Math.PI) / 4;
+  return [Math.cos(a), 0, Math.sin(a)];
 }
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const normalize = (a) => {
@@ -146,7 +148,7 @@ export class ImpostorBaker {
 
   async read(texture) {
     const { device } = this;
-    const row = IMPOSTOR_WIDTH * 4; // 1024: a multiple of 256, as copies need
+    const row = IMPOSTOR_WIDTH * 4; // 2304 = 9 * 256: a multiple of 256, as copies need
     const buffer = device.createBuffer({ size: row * IMPOSTOR_HEIGHT, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
     const encoder = device.createCommandEncoder();
     encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: row }, [IMPOSTOR_WIDTH, IMPOSTOR_HEIGHT]);

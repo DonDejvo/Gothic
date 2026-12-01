@@ -16,6 +16,7 @@ import bark from './shaders/bark.wgsl?raw';
 import card from './shaders/card.wgsl?raw';
 import rings from './shaders/rings.wgsl?raw';
 import water from './shaders/water.wgsl?raw';
+import cap from './shaders/cap.wgsl?raw';
 import { ALPHA_GENERATORS, BARK_STYLES, CARD_SHAPES, DEBRIS, hexToRgb, resolveParams } from './schemas.js';
 
 /** Shader + how its parameters go into the P[0..3] uniform slots (must match the shader comments). */
@@ -43,6 +44,10 @@ const GENERATORS = {
   card: {
     source: card,
     pack: (p) => [...hexToRgb(p.baseColor), p.colorVariation, p.count, p.size, p.spread, p.bend, ...hexToRgb(p.stemColor), p.dryness, ...hexToRgb(p.accentColor), CARD_SHAPES.indexOf(p.shape)],
+  },
+  cap: {
+    source: cap,
+    pack: (p) => [...hexToRgb(p.baseColor), p.colorVariation, p.spotSize, p.spotCells, p.spots, 0, ...hexToRgb(p.spotColor), 0, ...hexToRgb(p.rimColor), 0],
   },
   water: {
     source: water,

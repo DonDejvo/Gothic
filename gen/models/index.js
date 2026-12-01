@@ -17,6 +17,7 @@ export function expandModels(recipe) {
         generator: m.generator,
         params: { ...m.params, seed: (m.params?.seed ?? 1) + k - 1 },
         impostorFrom: m.impostorFrom ?? 120,
+        ...(m.collider ? { collider: m.collider } : {}),
       });
     }
   }

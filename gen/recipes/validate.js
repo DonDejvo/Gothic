@@ -6,6 +6,7 @@
 
 import { distanceToSegment, findSelfIntersection, pointInPolygon } from '../../engine/math/polygon.js';
 import { checkParams } from '../materials/schemas.js';
+import { curveOutline } from '../../engine/math/curve.js';
 import { LIMITS, terrainTextureList } from '../terrain/prepare.js';
 
 function insideOrOnEdge(x, z, poly) {
@@ -40,6 +41,34 @@ function checkIds(r, list, where) {
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const isPoint = (p, n) => Array.isArray(p) && p.length === n && p.every(isNum);
 
+/** Most foliage candidates per square meter (the game's grid: 8 per 1 m cell). */
+export const MAX_FOLIAGE_DENSITY = 8;
+/** Most foliage rules per terrain texture. */
+export const MAX_FOLIAGE_RULES = 4;
+
+/** Ground foliage rules of a terrain texture: [{ card, density (per m²), height: [min, max] (m) }] */
+function checkFoliage(r, t, lib, at) {
+  if (t.foliage === undefined) return;
+  if ((t.use ?? 'terrain') !== 'terrain') return r.err(`${at}: only terrain textures can have foliage`);
+  if (!Array.isArray(t.foliage)) return r.err(`${at}: foliage must be a list`);
+  if (t.foliage.length > MAX_FOLIAGE_RULES) r.err(`${at}: at most ${MAX_FOLIAGE_RULES} foliage rules`);
+  let total = 0;
+  t.foliage.forEach((f, k) => {
+    const fat = `${at} foliage ${k + 1}`;
+    const card = (lib.textures ?? []).find((x) => x.id === f?.card);
+    if (!card) r.err(`${fat}: unknown texture "${f?.card}"`);
+    else if (card.generator !== 'card') r.err(`${fat}: "${f.card}" is not a card texture (generator "card")`);
+    if (!(isNum(f?.density) && f.density > 0)) r.err(`${fat}: density must be > 0 (tufts per square meter)`);
+    else total += f.density;
+    if (f?.shore !== undefined && typeof f.shore !== 'boolean') r.err(`${fat}: shore must be true or false`);
+    if (f?.shape !== undefined && !['tuft', 'rosette'].includes(f.shape)) r.err(`${fat}: shape must be "tuft" or "rosette"`);
+    if (!(Array.isArray(f?.height) && f.height.length === 2 && f.height.every(isNum) && f.height[0] > 0 && f.height[1] >= f.height[0] && f.height[1] <= 3)) {
+      r.err(`${fat}: height must be [min, max] meters, 0 < min <= max <= 3`);
+    }
+  });
+  if (total > MAX_FOLIAGE_DENSITY) r.err(`${at}: foliage densities add up to ${total}, max ${MAX_FOLIAGE_DENSITY} per square meter`);
+}
+
 /** @param {any} lib  textures.json */
 export function validateTextures(lib) {
   const r = report();
@@ -51,6 +80,7 @@ export function validateTextures(lib) {
     const at = `texture "${t.id}"`;
     if (typeof t.group !== 'string') r.err(`${at}: missing group`);
     if (t.use !== undefined && !['terrain', 'object', 'water'].includes(t.use)) r.err(`${at}: use must be "terrain", "object" or "water"`);
+    checkFoliage(r, t, lib, at);
     const p = checkParams(t.generator, t.params, at);
     p.errors.forEach(r.err);
     p.warnings.forEach(r.warn);
@@ -92,6 +122,15 @@ export function validateTerrainTypes(tt, lib) {
       if (s.maxSlope !== undefined && !isNum(s.maxSlope)) r.err(`${at}: scatter "${s.model}": maxSlope must be a number (degrees)`);
     }
   }
+  // objects on the cave meshes (gen/scatter/caveScatter.js): mushrooms and stones on floors, roots on ceilings
+  if (tt.caveScatter !== undefined && !Array.isArray(tt.caveScatter)) r.err('caveScatter must be a list');
+  for (const s of tt.caveScatter ?? []) {
+    const at = `caveScatter "${s.model}"`;
+    if (typeof s.model !== 'string') r.err('caveScatter rules need a model id');
+    if (!isNum(s.density) || s.density < 0) r.err(`${at}: density must be >= 0 (objects per 1000 m² of cave floor / ceiling)`);
+    if (!['floor', 'ceiling'].includes(s.surface)) r.err(`${at}: surface must be "floor" or "ceiling"`);
+    if (s.scale !== undefined && !(Array.isArray(s.scale) && s.scale.length === 2 && s.scale.every(isNum) && s.scale[0] > 0 && s.scale[0] <= s.scale[1])) r.err(`${at}: scale must be [min, max]`);
+  }
   if (tt.slope) {
     texRef(tt.slope.texture, 'slope');
     if (!(tt.slope.fromDeg < tt.slope.toDeg)) r.err('slope: fromDeg must be < toDeg');
@@ -105,14 +144,18 @@ function checkDetail(r, detail, at) {
   if (!isNum(detail.scale) || detail.scale <= 0) r.err(`${at}: detail.scale must be > 0`);
 }
 
+/** [x, z], or [x, z, 1] = sharp corner (see engine/math/curve.js) */
+const isControlPoint = (p) => isPoint(p, 2) || (Array.isArray(p) && p.length === 3 && isNum(p[0]) && isNum(p[1]) && p[2] === 1);
+
 function checkPolygon(r, poly, size, at) {
-  if (!Array.isArray(poly) || poly.length < 3 || !poly.every((p) => isPoint(p, 2))) {
-    r.err(`${at}: polygon needs >= 3 points [x, z]`);
+  if (!Array.isArray(poly) || poly.length < 3 || !poly.every(isControlPoint)) {
+    r.err(`${at}: polygon needs >= 3 points [x, z] (or [x, z, 1] for a sharp corner)`);
     return false;
   }
   for (const [x, z] of poly) if (x < 0 || z < 0 || x > size || z > size) r.err(`${at}: point [${x}, ${z}] outside the world`);
   const cross = findSelfIntersection(poly);
   if (cross) r.err(`${at}: polygon edges ${cross[0]} and ${cross[1]} cross`);
+  else if (findSelfIntersection(curveOutline(poly, true))) r.err(`${at}: the curved outline crosses itself (points too close at a tight turn: move them apart or make one sharp)`);
   return true;
 }
 
@@ -158,7 +201,7 @@ export function validateWorld(world, tt) {
   for (const l of world.lines ?? []) {
     const at = `line "${l.id}"`;
     if (!types.has(l.type)) r.err(`${at}: unknown terrain type "${l.type}"`);
-    if (!Array.isArray(l.points) || l.points.length < 2 || !l.points.every((p) => isPoint(p, 2))) r.err(`${at}: needs >= 2 points [x, z]`);
+    if (!Array.isArray(l.points) || l.points.length < 2 || !l.points.every(isControlPoint)) r.err(`${at}: needs >= 2 points [x, z] (or [x, z, 1] for a sharp corner)`);
     if (!isNum(l.width) || l.width <= 0) r.err(`${at}: width must be > 0`);
     if (!isNum(l.edge) || l.edge < 0) r.err(`${at}: edge must be >= 0`);
     if (!isNum(l.flatten) || l.flatten < 0 || l.flatten > 1) r.err(`${at}: flatten must be 0..1`);

@@ -57,6 +57,25 @@ export class View3D {
     this.renderer.objects.setObjects(objects?.placed ?? new Float32Array(0), objects?.models ?? []);
   }
 
+  /** Horizon map (terrain shadows), or null = none yet. */
+  setHorizon(map) {
+    if (!map) return;
+    this.horizon = map;
+    this.renderer?.frame.setHorizon(map);
+  }
+
+  /** Shore map for foliage that grows only near water ({ width, height, data } bytes). */
+  setShore(grid) {
+    this.shore = grid;
+    this.renderer?.foliage.setShore(grid);
+  }
+
+  /** Ground foliage: layers.json-style rules + the card texture array (engine/render/foliagePass.js). */
+  setFoliage(layers, cards) {
+    this.foliageInfo = { layers, cards };
+    this.renderer?.foliage.setFoliage(layers, cards);
+  }
+
   /** Water ({ mesh, surface } from engine/io/water.js, or null = none). */
   setWater(water) {
     this.water = water;
@@ -110,6 +129,9 @@ export class View3D {
       this.renderer.setBakedLight(this.baked);
       if (this.objects) this.setObjects(this.objects);
       if (this.water) this.setWater(this.water);
+      if (this.foliageInfo) this.renderer.foliage.setFoliage(this.foliageInfo.layers, this.foliageInfo.cards);
+      if (this.shore) this.renderer.foliage.setShore(this.shore);
+      if (this.horizon) this.renderer.frame.setHorizon(this.horizon);
     } else this.renderer.setHeightmap(heightmap, splat);
     this.quadtree = new TerrainQuadtree(heightmap, { rootSize: 2048, minSize: 32 });
   }

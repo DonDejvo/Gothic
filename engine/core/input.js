@@ -13,6 +13,8 @@ export class Input {
   constructor(element) {
     this.element = element;
     this.keys = new Set();
+    /** keys pressed since the last wasPressed() check (a tap shorter than a frame still counts) */
+    this.pressed = new Set();
     this.lookX = 0;
     this.lookY = 0;
     this.stick = { id: -1, ox: 0, oy: 0, x: 0, y: 0 };
@@ -26,6 +28,7 @@ export class Input {
     addEventListener('keydown', (e) => {
       if (e.target instanceof HTMLInputElement) return;
       this.keys.add(e.code);
+      if (!e.repeat) this.pressed.add(e.code);
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => this.keys.clear());
@@ -60,6 +63,13 @@ export class Input {
     this.move.y = clamp1(y);
     this.move.z = clamp1(z);
     this.fast = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+  }
+
+  /** Was this key pressed since the last time it was asked? (jump: one press = one jump) */
+  wasPressed(code) {
+    const p = this.pressed.has(code);
+    this.pressed.delete(code);
+    return p;
   }
 
   /** Look delta since the last call, in radians. */

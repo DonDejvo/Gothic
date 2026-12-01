@@ -1,23 +1,25 @@
 // Impostor views, shared by the bake (impostorBake.wgsl) and the game (impostor.wgsl).
 // Must match gen/models/impostor.js.
 //
-// 2 pictures per model group, 128 x 128 px each, side by side in a 256 x 128 atlas:
-//   view 0 (left):  from the side, at eye height. The game shows it on a quad that always faces the camera,
-//                   so it turns smoothly with the camera (every side of the object looks the same).
-//   view 1 (right): from straight above, faded in when looking down steeply (from hills).
-// Normals are stored relative to each picture (x = right, y = up, z = toward the camera), so the side
-// picture is lit correctly from whichever side it is seen.
+// 9 pictures per model (each variant has its own), 64 x 64 px each, in one row: a 576 x 64 atlas.
+//   views 0..7: from the side at eye height, every 45° around the model (view v looks from the direction
+//               (cos(v * 45°), 0, sin(v * 45°)) in model space). The game blends the 2 nearest ones.
+//   view 8:     from straight above, shown on a flat quad when looking down steeply (from hills).
+// Normals are stored relative to each picture (x = right, y = up, z = toward the camera); the game turns them
+// back into model space with the same picture frame (viewBasis), so lighting follows the time of day.
 
-const IMPOSTOR_SIDE = 0u;
-const IMPOSTOR_TOP = 1u;
-const IMPOSTOR_COLUMNS = 2.0;
+const IMPOSTOR_SIDES = 8u;
+const IMPOSTOR_TOP = 8u;
+const IMPOSTOR_COLUMNS = 9.0;
+const IMPOSTOR_STEP = 0.7853981634; // 45°
 
 // direction from the model toward the camera of view v
 fn impostorViewDir(v: u32) -> vec3f {
   if (v == IMPOSTOR_TOP) {
     return vec3f(0.0, 1.0, 0.0);
   }
-  return vec3f(1.0, 0.0, 0.0);
+  let a = f32(v) * IMPOSTOR_STEP;
+  return vec3f(cos(a), 0.0, sin(a));
 }
 
 // Camera frame for looking at the model from direction d (pointing from the model toward the camera):

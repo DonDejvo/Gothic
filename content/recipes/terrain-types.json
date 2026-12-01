@@ -2,15 +2,588 @@
   "format": "gothic-terrain-types",
   "version": 1,
   "types": [
-    { "id": "grass",      "color": "#6a9a3a", "underground": "dirt", "textures": [["grass_meadow", 0.5], ["grass_lush", 0.3], ["grass_short", 0.2]], "variationScale": 30, "detail": { "amplitude": 0.6,  "scale": 30 }, "scatter": [{ "model": "broadleaf", "density": 0.35, "scale": [0.8, 1.2], "maxSlope": 25 }, { "model": "birch", "density": 0.15, "scale": [0.8, 1.1], "maxSlope": 25 }, { "model": "bush", "density": 0.6, "scale": [0.7, 1.3], "maxSlope": 30 }, { "model": "boulder", "density": 0.25, "scale": [0.5, 1.5], "maxSlope": 35 }, { "model": "stones", "density": 0.8, "scale": [0.6, 1.6], "maxSlope": 40 }] },
-    { "id": "meadow_dry", "color": "#a8a050", "underground": "dirt", "textures": [["grass_dry", 0.7], ["grass_short", 0.3]],                         "variationScale": 25, "detail": { "amplitude": 0.5,  "scale": 30 }, "scatter": [{ "model": "broadleaf", "density": 0.15, "scale": [0.8, 1.1], "maxSlope": 25 }, { "model": "dead_tree", "density": 0.05, "scale": [0.8, 1.1], "maxSlope": 30 }, { "model": "bush", "density": 0.3, "scale": [0.6, 1.1], "maxSlope": 30 }, { "model": "boulder", "density": 0.35, "scale": [0.5, 1.5], "maxSlope": 35 }, { "model": "stones", "density": 1.0, "scale": [0.6, 1.6], "maxSlope": 40 }] },
-    { "id": "forest",     "color": "#2f5a24", "textures": [["forest_needles", 0.6], ["forest_moss", 0.4]],                    "variationScale": 20, "detail": { "amplitude": 1.0,  "scale": 20 }, "scatter": [{ "model": "pine", "density": 4.5, "scale": [0.75, 1.25], "maxSlope": 35 }, { "model": "spruce", "density": 3.5, "scale": [0.7, 1.2], "maxSlope": 35 }, { "model": "broadleaf", "density": 0.6, "scale": [0.8, 1.2], "maxSlope": 30 }, { "model": "dead_tree", "density": 0.25, "scale": [0.8, 1.2], "maxSlope": 35 }, { "model": "stump", "density": 0.6, "scale": [0.8, 1.3], "maxSlope": 35 }, { "model": "log", "density": 0.35, "scale": [0.8, 1.2], "maxSlope": 25 }, { "model": "fern", "density": 5, "scale": [0.7, 1.3], "maxSlope": 35 }, { "model": "bush", "density": 1.2, "scale": [0.7, 1.2], "maxSlope": 35 }, { "model": "boulder_mossy", "density": 0.5, "scale": [0.6, 1.3], "maxSlope": 40 }] },
-    { "id": "dirt",       "color": "#7a5a3a", "textures": [["dirt_dark", 0.5], ["dirt_dry", 0.5]],                            "variationScale": 15, "detail": { "amplitude": 0.4,  "scale": 15 }, "scatter": [{ "model": "stones", "density": 1.5, "scale": [0.6, 1.6], "maxSlope": 40 }, { "model": "stump", "density": 0.2, "scale": [0.8, 1.2], "maxSlope": 30 }] },
-    { "id": "path",       "color": "#8c7a66", "textures": [["path_dirt", 0.7], ["path_stony", 0.3]],                          "variationScale": 10, "detail": { "amplitude": 0.05, "scale": 5 } },
-    { "id": "swamp",      "color": "#4a5a3a", "textures": [["swamp_mud", 0.7], ["forest_moss", 0.3]],                         "variationScale": 15, "detail": { "amplitude": 0.4,  "scale": 12 }, "scatter": [{ "model": "swamp_tree", "density": 1.2, "scale": [0.8, 1.2], "maxSlope": 20 }, { "model": "dead_tree", "density": 0.4, "scale": [0.7, 1.0], "maxSlope": 20 }, { "model": "reeds", "density": 6, "scale": [0.8, 1.3], "maxSlope": 15 }, { "model": "log", "density": 0.3, "scale": [0.8, 1.2], "maxSlope": 15 }, { "model": "fern", "density": 1.5, "scale": [0.7, 1.1], "maxSlope": 20 }] },
-    { "id": "sand",       "color": "#d8c890", "textures": [["sand_river", 1.0]],                                              "variationScale": 20, "detail": { "amplitude": 0.2,  "scale": 20 }, "scatter": [{ "model": "reeds", "density": 1.5, "scale": [0.7, 1.1], "maxSlope": 15 }, { "model": "stones", "density": 0.8, "scale": [0.5, 1.2], "maxSlope": 30 }] },
-    { "id": "scree",      "color": "#7e8fa3", "textures": [["gravel_scree", 0.8], ["rock_grey", 0.2]],                        "variationScale": 15, "detail": { "amplitude": 0.8,  "scale": 8 }, "scatter": [{ "model": "boulder", "density": 2, "scale": [0.4, 1.6], "maxSlope": 45 }, { "model": "stones", "density": 4, "scale": [0.6, 1.8], "maxSlope": 50 }, { "model": "rock_slab", "density": 0.3, "scale": [0.6, 1.2], "maxSlope": 45 }] },
-    { "id": "rock",       "color": "#707070", "textures": [["rock_grey", 0.5], ["rock_mossy", 0.3], ["rock_dark", 0.2]],      "variationScale": 40, "detail": { "amplitude": 6.0,  "scale": 25 }, "scatter": [{ "model": "rock_slab", "density": 0.8, "scale": [0.7, 1.6], "maxSlope": 55 }, { "model": "boulder", "density": 1.0, "scale": [0.8, 2.0], "maxSlope": 50 }, { "model": "pine", "density": 0.4, "scale": [0.6, 1.0], "maxSlope": 35 }, { "model": "dead_tree", "density": 0.1, "scale": [0.6, 0.9], "maxSlope": 40 }] }
+    {
+      "id": "grass",
+      "color": "#6a9a3a",
+      "underground": "dirt",
+      "textures": [
+        [
+          "grass_short",
+          0.7
+        ],
+        [
+          "grass_dry",
+          0.3
+        ]
+      ],
+      "variationScale": 30,
+      "detail": {
+        "amplitude": 0.6,
+        "scale": 30
+      },
+      "scatter": [
+        {
+          "model": "broadleaf",
+          "density": 0.35,
+          "scale": [
+            0.8,
+            1.2
+          ],
+          "maxSlope": 25
+        },
+        {
+          "model": "birch",
+          "density": 0.15,
+          "scale": [
+            0.8,
+            1.1
+          ],
+          "maxSlope": 25
+        },
+        {
+          "model": "bush",
+          "density": 0.6,
+          "scale": [
+            0.7,
+            1.3
+          ],
+          "maxSlope": 30
+        },
+        {
+          "model": "boulder",
+          "density": 0.25,
+          "scale": [
+            0.5,
+            1.5
+          ],
+          "maxSlope": 35
+        },
+        {
+          "model": "stones",
+          "density": 0.8,
+          "scale": [
+            0.6,
+            1.6
+          ],
+          "maxSlope": 40
+        }
+      ]
+    },
+    {
+      "id": "meadow_dry",
+      "color": "#a8a050",
+      "underground": "dirt",
+      "textures": [
+        [
+          "grass_dry",
+          0.7
+        ],
+        [
+          "grass_short",
+          0.3
+        ]
+      ],
+      "variationScale": 25,
+      "detail": {
+        "amplitude": 0.5,
+        "scale": 30
+      },
+      "scatter": [
+        {
+          "model": "broadleaf",
+          "density": 0.15,
+          "scale": [
+            0.8,
+            1.1
+          ],
+          "maxSlope": 25
+        },
+        {
+          "model": "dead_tree",
+          "density": 0.05,
+          "scale": [
+            0.8,
+            1.1
+          ],
+          "maxSlope": 30
+        },
+        {
+          "model": "bush",
+          "density": 0.3,
+          "scale": [
+            0.6,
+            1.1
+          ],
+          "maxSlope": 30
+        },
+        {
+          "model": "boulder",
+          "density": 0.35,
+          "scale": [
+            0.5,
+            1.5
+          ],
+          "maxSlope": 35
+        },
+        {
+          "model": "stones",
+          "density": 1,
+          "scale": [
+            0.6,
+            1.6
+          ],
+          "maxSlope": 40
+        }
+      ]
+    },
+    {
+      "id": "forest",
+      "color": "#2f5a24",
+      "textures": [
+        [
+          "forest_needles",
+          0.6
+        ],
+        [
+          "forest_dirt",
+          0.4
+        ]
+      ],
+      "variationScale": 20,
+      "detail": {
+        "amplitude": 1,
+        "scale": 20
+      },
+      "scatter": [
+        {
+          "model": "pine",
+          "density": 4.5,
+          "scale": [
+            0.75,
+            1.25
+          ],
+          "maxSlope": 35
+        },
+        {
+          "model": "spruce",
+          "density": 3.5,
+          "scale": [
+            0.7,
+            1.2
+          ],
+          "maxSlope": 35
+        },
+        {
+          "model": "broadleaf",
+          "density": 0.6,
+          "scale": [
+            0.8,
+            1.2
+          ],
+          "maxSlope": 30
+        },
+        {
+          "model": "dead_tree",
+          "density": 0.25,
+          "scale": [
+            0.8,
+            1.2
+          ],
+          "maxSlope": 35
+        },
+        {
+          "model": "stump",
+          "density": 0.6,
+          "scale": [
+            0.8,
+            1.3
+          ],
+          "maxSlope": 35
+        },
+        {
+          "model": "log",
+          "density": 0.35,
+          "scale": [
+            0.8,
+            1.2
+          ],
+          "maxSlope": 25
+        },
+        {
+          "model": "fern",
+          "density": 5,
+          "scale": [
+            0.7,
+            1.3
+          ],
+          "maxSlope": 35
+        },
+        {
+          "model": "bush",
+          "density": 1.2,
+          "scale": [
+            0.7,
+            1.2
+          ],
+          "maxSlope": 35
+        },
+        {
+          "model": "boulder_mossy",
+          "density": 0.5,
+          "scale": [
+            0.6,
+            1.3
+          ],
+          "maxSlope": 40
+        },
+        {
+          "model": "mushroom_small",
+          "density": 4,
+          "scale": [
+            0.8,
+            1.4
+          ],
+          "maxSlope": 30
+        },
+        {
+          "model": "mushroom_red",
+          "density": 1.2,
+          "scale": [
+            0.8,
+            1.3
+          ],
+          "maxSlope": 30
+        },
+        {
+          "model": "mushroom_big",
+          "density": 0.25,
+          "scale": [
+            0.8,
+            1.3
+          ],
+          "maxSlope": 20
+        }
+      ]
+    },
+    {
+      "id": "dirt",
+      "color": "#7a5a3a",
+      "textures": [
+        [
+          "dirt_dark",
+          0.5
+        ],
+        [
+          "dirt_dry",
+          0.5
+        ]
+      ],
+      "variationScale": 15,
+      "detail": {
+        "amplitude": 0.4,
+        "scale": 15
+      },
+      "scatter": [
+        {
+          "model": "stones",
+          "density": 1.5,
+          "scale": [
+            0.6,
+            1.6
+          ],
+          "maxSlope": 40
+        },
+        {
+          "model": "stump",
+          "density": 0.2,
+          "scale": [
+            0.8,
+            1.2
+          ],
+          "maxSlope": 30
+        }
+      ]
+    },
+    {
+      "id": "path",
+      "color": "#8c7a66",
+      "textures": [
+        [
+          "path_dirt",
+          0.7
+        ],
+        [
+          "path_stony",
+          0.3
+        ]
+      ],
+      "variationScale": 10,
+      "detail": {
+        "amplitude": 0.05,
+        "scale": 5
+      }
+    },
+    {
+      "id": "swamp",
+      "color": "#4a5a3a",
+      "textures": [
+        [
+          "swamp_mud",
+          0.7
+        ],
+        [
+          "forest_dirt",
+          0.3
+        ]
+      ],
+      "variationScale": 15,
+      "detail": {
+        "amplitude": 0.4,
+        "scale": 12
+      },
+      "scatter": [
+        {
+          "model": "swamp_tree",
+          "density": 1.2,
+          "scale": [
+            0.8,
+            1.2
+          ],
+          "maxSlope": 20
+        },
+        {
+          "model": "dead_tree",
+          "density": 0.4,
+          "scale": [
+            0.7,
+            1
+          ],
+          "maxSlope": 20
+        },
+        {
+          "model": "reeds",
+          "density": 6,
+          "scale": [
+            0.8,
+            1.3
+          ],
+          "maxSlope": 15
+        },
+        {
+          "model": "log",
+          "density": 0.3,
+          "scale": [
+            0.8,
+            1.2
+          ],
+          "maxSlope": 15
+        },
+        {
+          "model": "fern",
+          "density": 1.5,
+          "scale": [
+            0.7,
+            1.1
+          ],
+          "maxSlope": 20
+        }
+      ]
+    },
+    {
+      "id": "sand",
+      "color": "#d8c890",
+      "textures": [
+        [
+          "sand_river",
+          1
+        ]
+      ],
+      "variationScale": 20,
+      "detail": {
+        "amplitude": 0.2,
+        "scale": 20
+      },
+      "scatter": [
+        {
+          "model": "reeds",
+          "density": 1.5,
+          "scale": [
+            0.7,
+            1.1
+          ],
+          "maxSlope": 15
+        },
+        {
+          "model": "stones",
+          "density": 0.8,
+          "scale": [
+            0.5,
+            1.2
+          ],
+          "maxSlope": 30
+        }
+      ]
+    },
+    {
+      "id": "scree",
+      "color": "#7e8fa3",
+      "textures": [
+        [
+          "gravel_scree",
+          0.8
+        ],
+        [
+          "rock_grey",
+          0.2
+        ]
+      ],
+      "variationScale": 15,
+      "detail": {
+        "amplitude": 0.8,
+        "scale": 8
+      },
+      "scatter": [
+        {
+          "model": "boulder",
+          "density": 2,
+          "scale": [
+            0.4,
+            1.6
+          ],
+          "maxSlope": 45
+        },
+        {
+          "model": "stones",
+          "density": 4,
+          "scale": [
+            0.6,
+            1.8
+          ],
+          "maxSlope": 50
+        },
+        {
+          "model": "rock_slab",
+          "density": 0.3,
+          "scale": [
+            0.6,
+            1.2
+          ],
+          "maxSlope": 45
+        }
+      ]
+    },
+    {
+      "id": "rock",
+      "color": "#707070",
+      "textures": [
+        [
+          "rock_grey",
+          0.5
+        ],
+        [
+          "rock_mossy",
+          0.3
+        ],
+        [
+          "rock_dark",
+          0.2
+        ]
+      ],
+      "variationScale": 40,
+      "detail": {
+        "amplitude": 6,
+        "scale": 25
+      },
+      "scatter": [
+        {
+          "model": "rock_slab",
+          "density": 0.8,
+          "scale": [
+            0.7,
+            1.6
+          ],
+          "maxSlope": 55
+        },
+        {
+          "model": "boulder",
+          "density": 1,
+          "scale": [
+            0.8,
+            2
+          ],
+          "maxSlope": 50
+        },
+        {
+          "model": "pine",
+          "density": 0.4,
+          "scale": [
+            0.6,
+            1
+          ],
+          "maxSlope": 35
+        },
+        {
+          "model": "dead_tree",
+          "density": 0.1,
+          "scale": [
+            0.6,
+            0.9
+          ],
+          "maxSlope": 40
+        }
+      ]
+    }
   ],
-  "slope": { "texture": "rock_cliff", "fromDeg": 38, "toDeg": 50 }
+  "slope": {
+    "texture": "rock_cliff",
+    "fromDeg": 38,
+    "toDeg": 50
+  },
+  "caveScatter": [
+    {
+      "model": "mushroom_cave",
+      "density": 40,
+      "scale": [
+        0.7,
+        1.5
+      ],
+      "surface": "floor"
+    },
+    {
+      "model": "mushroom_small",
+      "density": 15,
+      "scale": [
+        0.8,
+        1.4
+      ],
+      "surface": "floor"
+    },
+    {
+      "model": "mushroom_big",
+      "density": 2,
+      "scale": [
+        0.5,
+        0.9
+      ],
+      "surface": "floor"
+    },
+    {
+      "model": "stones",
+      "density": 45,
+      "scale": [
+        0.5,
+        1.6
+      ],
+      "surface": "floor"
+    },
+    {
+      "model": "roots",
+      "density": 30,
+      "scale": [
+        0.6,
+        1.3
+      ],
+      "surface": "ceiling"
+    }
+  ]
 }

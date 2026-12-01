@@ -45,10 +45,11 @@ The switch distance is `impostorFrom` per model (trees 120 m).
 ## Model lab decisions (user, 2026-12-01)
 - Trees: parametric branching (species presets with exact numbers, seed per variant), live preview.
 - Cards: 2D GPU texture generators (`card`), like the other textures.
-- Impostors (final user decision 2026-12-01, after trying 8 x 8 views and then 8 around + top): only 2 pictures,
-  side + top, 128 px each (256 x 128 atlas), ONE per model group (variants share it). The quad always faces the
-  camera and the side picture is mapped straight onto it, so it turns smoothly (the 8-around version jumped
-  between views). ~5 MB for 15 groups. Color in one texture, normal + depth in a second.
+- Impostors (user decision 2026-12-01, replacing side + top per group, which looked bad): every model VARIANT has
+  its own, 8 side pictures (every 45°) + 1 from above, 64 px each (576 x 64 atlas, 4x fewer pixels per picture
+  than before). Side: an upright quad facing the camera in xz (never tilts), cross-fading the 2 nearest side
+  pictures. Top: a second, flat quad. Only ONE quad is drawn (user decision: a fade looked semi-transparent,
+  both at once looked bad): side below 52.5° camera elevation, top from 52.5° on. 44 variants x color + normal with mips ~17 MB.
 - ALL impostors are one draw call (user decision): the cull pass appends every far object to one shared list.
 - Wind: per-vertex sway weight from the model lab, swayed in the vertex shader.
 
@@ -62,15 +63,19 @@ The switch distance is `impostorFrom` per model (trees 120 m).
 - DONE: low-poly level removed (only full mesh + impostor); trunk holes fixed (the cutout shader cut every
   pixel with alpha < 0.5, but bark alpha = height: now only card pixels are tested; tube ends closed to a point).
 - DONE phase 4: impostors. Bake: `gen/models/impostor.js` + `engine/shaders/impostorBake.wgsl` (model lab export,
-  and live in the preview: "impostor" button). Game: `engine/shaders/impostor.wgsl`, a quad of the group's sphere
-  always facing the camera: side picture straight on it (normals turned with the quad), top picture faded in when
-  looking down steeply (re-projected, as it is fixed to the model); lit with the baked normals; atlases in two
-  texture arrays (one layer per group). One drawIndexedIndirect for all impostors.
+  and live in the preview: "Impostor" button, one per shown variant). Game: `engine/shaders/impostor.wgsl`, 2 quads
+  per object (12 indices, vertices 0..3 side, 4..7 top): upright side quad with the 2 nearest of 8 side pictures,
+  flat top quad, one of the two by elevation (52.5°); lit with the baked normals; atlases in two texture arrays (one layer
+  per variant). One drawIndexedIndirect for all impostors.
   Bug fixed: texture arrays were capped at 32 layers (terrain limit) -> far stones showed bush pictures.
-- OPEN (explained to the user, not decided): mesh draws are still one per model variant (~45 per frame); does not
-  scale to thousands of model types. Options: draws only for types in view (CPU knows them from the BVH walk);
-  64-triangle clusters in one buffer, one draw per shader variant (vertex pulling). No multi-draw-indirect in WebGPU.
-- Later: runtime grass field, hand-placed objects in the world editor, mushrooms.
+- DONE (user decision): all meshes in ONE shared vertex buffer + ONE shared index buffer, drawn in clusters of
+  64 triangles: the cull pass appends every visible mesh object's clusters ((object << 12) | cluster, one atomic
+  add per object) to its shading variant's list; one `drawIndirect` per variant (192 vertices per instance), the
+  vertex shader fetches index + vertex itself (object.wgsl `fetchVertex`). 3 mesh draws + 1 impostor draw for any
+  number of model types. Model lab: triangles sorted along a Z-order curve so each 64-triangle run is a compact
+  patch (`gen/models/clusters.js`, ready for per-cluster culling later).
+- DONE: runtime ground foliage (grass, ferns, flowers), see CLAUDE.md status 10 and `engine/render/foliagePass.js`.
+- Later: hand-placed objects in the world editor, mushrooms.
 
 ## Milestone 1: culling with placeholder models (placeholders since replaced by the model lab)
 

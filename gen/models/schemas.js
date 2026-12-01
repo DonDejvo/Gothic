@@ -6,6 +6,10 @@ import { buildTree } from './tree.js';
 import { buildRock } from './rock.js';
 import { buildWood } from './wood.js';
 import { buildPlant } from './plant.js';
+import { buildMushroom } from './mushroom.js';
+import { buildRoots } from './roots.js';
+import { clusterOrder } from './clusters.js';
+import { buildCollider, COLLIDER_TYPES } from './collider.js';
 
 const num = (d, min, max, step = 0.01, about) => ({ type: 'number', default: d, min, max, step, about });
 const tex = (d, about) => ({ type: 'texture', default: d, about });
@@ -109,6 +113,41 @@ export const MODEL_SCHEMAS = {
       tilt: num(45, 0, 85, 1, 'degrees from vertical (fern: lean of the fronds; clump: random lean)'),
     },
   },
+  mushroom: {
+    version: 3, // 2: stem reaches into the cap, underside overlaps the stem (no gap); 3: underside faces down
+    about: 'Mushrooms: stem + domed cap (curled rim, dark underside), alone or in a cluster around the biggest one.',
+    build: buildMushroom,
+    params: {
+      seed,
+      count: num(1, 1, 12, 1, 'mushrooms in the cluster'),
+      spread: num(0.2, 0, 3, 0.01, 'meters: cluster radius'),
+      sizeVariation: num(0.5, 0, 0.9, 0.01, 'how much smaller the others are than the first'),
+      capRadius: num(0.08, 0.01, 2, 0.005, 'meters'),
+      capHeight: num(0.05, 0.005, 1.5, 0.005, 'meters: dome height'),
+      stemHeight: num(0.12, 0.01, 3, 0.005, 'meters'),
+      stemRadius: num(0.02, 0.003, 0.5, 0.001, 'meters'),
+      tilt: num(12, 0, 45, 1, 'degrees of lean'),
+      capTexture: tex('mushroom_cap_yellow'),
+      stemTexture: tex('mushroom_stem'),
+      capTile: num(2, 1, 8, 1, 'cap texture repeats around'),
+    },
+  },
+  roots: {
+    version: 1,
+    about: 'Roots hanging from a cave ceiling: a bundle of wobbling strands from the origin down, some forking. Origin = the point on the ceiling.',
+    build: buildRoots,
+    params: {
+      seed,
+      count: num(10, 1, 40, 1, 'strands'),
+      length: num(2.2, 0.3, 8, 0.1, 'meters: longest strand'),
+      spread: num(0.6, 0.05, 3, 0.05, 'meters: radius of the bundle at the ceiling'),
+      thickness: num(0.05, 0.01, 0.3, 0.005, 'meters: strand radius at the top'),
+      wobble: num(0.25, 0, 1, 0.01, 'how much the strands wander'),
+      forks: num(0.4, 0, 1, 0.01, 'share of strands with a side strand'),
+      barkTexture: tex('bark_root'),
+      barkTile: num(0.8, 0.1, 5, 0.1, 'meters per texture repeat'),
+    },
+  },
 };
 
 /** "tree@1": stored in the manifest so a generator change marks its models stale. */
@@ -153,6 +192,17 @@ export function checkModelParams(generator, params, at, textureIds) {
   return { errors, warnings };
 }
 
+/** The recipe's `collider` override (gen/models/collider.js). */
+export function checkCollider(c, at) {
+  const errors = [];
+  if (c === undefined) return errors;
+  if (!COLLIDER_TYPES.includes(c?.type)) errors.push(`${at}: collider.type must be one of ${COLLIDER_TYPES.join(', ')}`);
+  for (const k of ['radius', 'height', 'fit']) {
+    if (c?.[k] !== undefined && !(typeof c[k] === 'number' && c[k] > 0 && c[k] < 100)) errors.push(`${at}: collider.${k} must be a positive number (meters; fit: a factor)`);
+  }
+  return errors;
+}
+
 /**
  * Build the mesh of one model (one full-detail mesh; far away the game shows its baked impostor).
  * @param {{ id: string, generator: string, params: object }} entry  models.json entry (one variant)
@@ -160,8 +210,15 @@ export function checkModelParams(generator, params, at, textureIds) {
  * @returns {import('../../engine/io/mesh.js').MeshData}
  */
 export function buildModelMesh(entry, layerOf) {
+  return buildModel(entry, layerOf).mesh;
+}
+
+/** The mesh + its collider (gen/models/collider.js). */
+export function buildModel(entry, layerOf) {
   const schema = MODEL_SCHEMAS[entry.generator];
   if (!schema) throw new Error(`model "${entry.id}": unknown generator "${entry.generator}"`);
   const p = resolveModelParams(entry.generator, entry.params);
-  return schema.build(p, layerOf).build();
+  const builder = schema.build(p, layerOf);
+  const mesh = clusterOrder(builder.build()); // triangles sorted into compact clusters of 64 (gen/models/clusters.js)
+  return { mesh, collider: buildCollider(entry, builder, mesh) };
 }

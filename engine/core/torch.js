@@ -1,9 +1,9 @@
 // The player's torch: dynamic light 0, carried at the camera. L toggles it; on touch screens a
-// button does the same (pass `withButton`).
+// button does the same (pass `withButton`). Off at the start.
 
 export class Torch {
   /** @param {{ withButton?: boolean, on?: boolean }} [options] */
-  constructor({ withButton = false, on = true } = {}) {
+  constructor({ withButton = false, on = false } = {}) {
     this.on = on;
     // warm flame color (linear), and how far it reaches
     this.color = [1.0, 0.62, 0.32];

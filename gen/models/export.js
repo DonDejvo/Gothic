@@ -3,9 +3,12 @@
 
 import { encodeMesh } from '../../engine/io/mesh.js';
 import { isStale, recordAsset } from '../../engine/io/manifest.js';
-import { buildModelMesh, modelGeneratorTag, modelTextures } from './schemas.js';
+import { buildModel, buildModelMesh, modelGeneratorTag, modelTextures } from './schemas.js';
+import { COLLIDER_VERSION } from './collider.js';
 import { expandModels, modelIndexEntry } from './index.js';
 import { FLAG_CARD } from './meshBuilder.js';
+import { IMPOSTOR_HEIGHT, IMPOSTOR_VIEWS, IMPOSTOR_WIDTH } from './impostor.js';
+import { CLUSTER_ORDER_VERSION } from './clusters.js';
 
 /**
  * Object textures in layer order: every texture any model uses, in order of first use in the recipe.
@@ -36,11 +39,11 @@ export function objectTexturesJson(recipe, lib) {
 
 /** Everything one exported model depends on. */
 export function modelRecipeInput(model, layerIds) {
-  return { generator: model.generator, params: model.params, impostorFrom: model.impostorFrom, layers: layerIds, impostor: IMPOSTOR_VERSION };
+  return { generator: model.generator, params: model.params, impostorFrom: model.impostorFrom, layers: layerIds, impostor: IMPOSTOR_VERSION, clusters: CLUSTER_ORDER_VERSION, collider: model.collider ?? null, colliderVersion: COLLIDER_VERSION };
 }
 
 /** Bump when the impostor bake changes: every model shows up as stale. */
-export const IMPOSTOR_VERSION = 3; // 3: side + top, picture-relative normals; 2: 8 around + top
+export const IMPOSTOR_VERSION = 4; // 4: per variant, 8 around + top at 64 px; 3: per group, side + top 128 px; 2: 8 around + top
 
 /** 'ok' | 'stale' | 'missing' */
 export function modelExportStatus(manifest, model, layerIds) {
@@ -78,31 +81,24 @@ export async function exportModels(recipe, lib, ids, manifest, oldIndex, save, b
   const all = expandModels(recipe);
   const old = new Map((oldIndex?.models ?? []).map((e) => [e.id, e]));
   const entries = new Map();
-  /** group -> { files, sphere } of its impostor, baked from the group's first variant */
-  const impostors = new Map();
-  const groupImpostor = async (group) => {
-    if (impostors.has(group)) return impostors.get(group);
-    const first = all.find((m) => m.group === group);
-    const mesh = buildModelMesh(first, layerOf);
-    const sphere = modelIndexEntry(first, '', mesh.bounds).sphere;
-    progress(`Baking the impostor of ${group}…`);
+  /** the impostor of one variant: its own 9 pictures (impostor.js) */
+  const bakeOwn = async (model, mesh, sphere) => {
+    progress(`Baking the impostor of ${model.id}…`);
     const atlas = await bakeImpostor(mesh, sphere);
-    const files = { color: `models/${group}.impostor.color.png`, normal: `models/${group}.impostor.normal.png` };
+    const files = { color: `models/${model.id}.impostor.color.png`, normal: `models/${model.id}.impostor.normal.png` };
     await save(`assets/${files.color}`, atlas.color);
     await save(`assets/${files.normal}`, atlas.normal);
-    const info = { ...files, views: 2, width: 256, height: 128, sphere };
-    impostors.set(group, info);
-    return info;
+    return { ...files, views: IMPOSTOR_VIEWS, width: IMPOSTOR_WIDTH, height: IMPOSTOR_HEIGHT, sphere };
   };
   let k = 0;
   for (const model of all) {
     if (!ids.includes(model.id)) continue;
     progress(`Building ${model.id} (${++k}/${ids.length})…`);
-    const mesh = buildModelMesh(model, layerOf);
+    const { mesh, collider } = buildModel(model, layerOf);
     const file = `models/${model.id}.mesh`;
     await save(`assets/${file}`, new Uint8Array(encodeMesh(mesh)));
-    const entry = modelIndexEntry(model, file, mesh.bounds, { shading: shadingOf(model, mesh), triangles: mesh.indices.length / 3 });
-    entry.impostor = await groupImpostor(model.group);
+    const entry = modelIndexEntry(model, file, mesh.bounds, { shading: shadingOf(model, mesh), triangles: mesh.indices.length / 3, collider });
+    entry.impostor = await bakeOwn(model, mesh, entry.sphere);
     const files = [file, entry.impostor.color, entry.impostor.normal];
     entries.set(model.id, entry);
     recordAsset(manifest, `model:${model.id}`, { files, recipeInput: modelRecipeInput(model, layerIds), generator: modelGeneratorTag(model.generator) });

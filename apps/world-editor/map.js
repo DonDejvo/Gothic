@@ -17,7 +17,7 @@ import { meanValueCoordinates } from '@engine/math/polygon.js';
 import { beginDrag, edit, emit, hooks, listOf, partArray, redo, select, selected, setTool, store, undo, uniqueId } from './store.js';
 import {
   allObjects, edgesInRect, edgesOf, getPoint, modeSet, nearestEdge, nearestPoint, objectKey, parseKey, partTypeOf, pivot,
-  pointKey, pointsInRect, pointsOf, pruneSelection, setPoint, transformKeys, CHILD_LISTS, isChildPointKey,
+  pointKey, pointsInRect, pointsOf, pruneSelection, setPoint, transformKeys, CHILD_LISTS, isChildPointKey, outlineOf,
   pointsNear, edgesNear, isCollection, withDescendants,
 } from './geometry.js';
 import { alignToParents, terrainAt } from './parentHeight.js';
@@ -128,7 +128,7 @@ export class MapView {
     const dpr = devicePixelRatio;
     for (const a of listOf('area')) {
       if (!a.water) continue;
-      this.path(a.polygon, true);
+      this.curve(a.polygon, true);
       ctx.fillStyle = 'rgba(40, 110, 200, 0.35)';
       ctx.fill();
       const cx = a.polygon.reduce((s, p) => s + p[0], 0) / a.polygon.length;
@@ -138,17 +138,18 @@ export class MapView {
     }
     for (const l of listOf('line')) {
       if (!l.water) continue;
-      const pts = l.water.reverse ? [...l.points].reverse() : l.points;
-      this.path(pts, false);
+      const pts = l.water.reverse ? [...l.points].reverse() : l.points; // control points; arrows along the curve below
+      this.path(outlineOf(pts, false), false);
       ctx.lineWidth = Math.max(1.5 * dpr, l.width * 0.4 * this.view.scale);
       ctx.strokeStyle = 'rgba(70, 150, 240, 0.9)';
       ctx.stroke();
       // an arrow every ~80 px along the flow
       const spacing = (80 * dpr) / this.view.scale;
       let carry = spacing / 2;
-      for (let k = 0; k + 1 < pts.length; k++) {
-        const [ax, az] = pts[k];
-        const [bx, bz] = pts[k + 1];
+      const curve = outlineOf(pts, false);
+      for (let k = 0; k + 1 < curve.length; k++) {
+        const [ax, az] = curve[k];
+        const [bx, bz] = curve[k + 1];
         const len = Math.hypot(bx - ax, bz - az);
         for (let d = carry; d < len; d += spacing) {
           const [sx, sy] = this.toScreen(ax + ((bx - ax) * d) / len, az + ((bz - az) * d) / len);
@@ -190,7 +191,7 @@ export class MapView {
 
     for (const a of listOf('area')) {
       const color = typeColor.get(a.type) ?? '#ff00ff';
-      this.path(a.polygon, true);
+      this.curve(a.polygon, true);
       if (this.showAreas) {
         ctx.globalAlpha = this.showTerrain && this.shade ? 0.3 : 0.75;
         ctx.fillStyle = color;
@@ -203,7 +204,7 @@ export class MapView {
     }
 
     for (const l of listOf('line')) {
-      this.path(l.points, false);
+      this.curve(l.points, false);
       ctx.lineWidth = Math.max(2 * dpr, l.width * this.view.scale);
       ctx.strokeStyle = typeColor.get(l.type) ?? '#ff00ff';
       ctx.stroke();
@@ -329,7 +330,7 @@ export class MapView {
     if (sel.kind === 'area') {
       const band = obj.edge;
       if (band > 0) {
-        this.path(obj.polygon, true);
+        this.curve(obj.polygon, true);
         ctx.lineWidth = band * this.view.scale;
         ctx.strokeStyle = 'rgba(240, 181, 74, 0.18)';
         ctx.stroke();
@@ -343,7 +344,7 @@ export class MapView {
         });
       }
     } else if (sel.kind === 'line') {
-      this.path(obj.points, false);
+      this.curve(obj.points, false);
       ctx.lineWidth = (obj.width + obj.edge * 2) * this.view.scale;
       ctx.strokeStyle = 'rgba(240, 181, 74, 0.18)';
       ctx.stroke();
@@ -368,10 +369,10 @@ export class MapView {
         ctx.strokeStyle = SELECTED;
         ctx.lineWidth = 2.5 * dpr;
         if (kind === 'area') {
-          this.path(o.polygon, true);
+          this.curve(o.polygon, true);
           ctx.stroke();
         } else if (kind === 'line') {
-          this.path(o.points, false);
+          this.curve(o.points, false);
           ctx.stroke();
         } else if (kind === 'cave') {
           for (const e of edgesOf(kind, o)) this.segment(e.ax, e.az, e.bx, e.bz);
@@ -397,7 +398,7 @@ export class MapView {
         const on = store.selEdges.has(e.key);
         ctx.strokeStyle = on ? SELECTED : 'rgba(255,255,255,0.35)';
         ctx.lineWidth = (on ? 3.5 : 1) * dpr;
-        this.segment(e.ax, e.az, e.bx, e.bz);
+        this.edge(e);
       }
       return;
     }
@@ -468,7 +469,7 @@ export class MapView {
     const { ctx } = this;
     const dpr = devicePixelRatio;
     const pts = [...t.points, [this.mouse.x, this.mouse.z]];
-    this.path(pts, t.kind !== 'line' && t.points.length >= 2);
+    this.curve(pts, t.kind !== 'line' && t.points.length >= 2);
     ctx.setLineDash([5 * dpr, 4 * dpr]);
     ctx.lineWidth = 1.5 * dpr;
     ctx.strokeStyle = ACCENT;
@@ -520,6 +521,19 @@ export class MapView {
       else ctx.lineTo(sx, sy);
     });
     if (closed) ctx.closePath();
+  }
+
+  /** An area outline (closed) or a line (open) as its smooth curve (sharp points stay corners). */
+  curve(points, closed) {
+    if (points.length < 3 && closed) return this.path(points, closed);
+    this.path(outlineOf(points, closed), closed);
+  }
+
+  /** One edge: its curved piece for areas and lines, a straight segment otherwise (cave tunnels). */
+  edge(e) {
+    if (!e.path) return this.segment(e.ax, e.az, e.bx, e.bz);
+    this.path(e.path, false);
+    this.ctx.stroke();
   }
 
   segment(ax, az, bx, bz) {
@@ -1317,6 +1331,9 @@ export class MapView {
       this.setSelMode(/** @type {const} */ (['object', 'edge', 'vertex'])[Number(key) - 1]);
     } else if (!ctrl && key === 't') {
       this.extrudeChamber();
+    } else if (!ctrl && !e.altKey && key === 'v') {
+      const n = toggleSharp();
+      this.onStatus(n ? `${n} point(s): ${n && sharpState().all ? 'sharp corner' : 'smooth curve'}. V toggles, Ctrl+Z undoes it.` : 'Select area or line points first (vertex mode, 3), then V makes them sharp corners or smooth again.');
     } else if (!ctrl && key === 'c') {
       this.resetPivot();
       this.onStatus('Pivot back at the center of the selection.');
@@ -1391,6 +1408,46 @@ function heightFollowers(keys) {
     if (points.length) out.push({ area, points });
   }
   return out;
+}
+
+/** Selected vertices that can be sharp corners: area outline and line points. */
+function sharpKeys() {
+  return [...store.selVertices].filter((k) => {
+    const { list } = parseKey(k);
+    return list === 'polygon' || list === 'points';
+  });
+}
+
+/** { count, all, some }: how many selected outline points there are and whether all / some are sharp. */
+export function sharpState() {
+  const keys = sharpKeys();
+  const flags = keys.map((k) => {
+    const { kind, id, list, index } = parseKey(k);
+    const p = listOf(kind).find((o) => o.id === id)?.[list]?.[index];
+    return p?.[2] === 1;
+  });
+  return { count: keys.length, all: flags.length > 0 && flags.every(Boolean), some: flags.some(Boolean) };
+}
+
+/**
+ * Sharp corner <-> smooth curve for the selected outline points (engine/math/curve.js: sharp = [x, z, 1]).
+ * If any of them is smooth, all become sharp; if all are sharp, all become smooth. One undo step.
+ * @param {boolean} [force]  set to this instead of toggling
+ * @returns {number} points changed
+ */
+export function toggleSharp(force) {
+  const keys = sharpKeys();
+  if (!keys.length) return 0;
+  const sharp = force ?? !sharpState().all;
+  edit(() => {
+    for (const k of keys) {
+      const { kind, id, list, index } = parseKey(k);
+      const arr = listOf(kind).find((o) => o.id === id)?.[list];
+      if (!arr?.[index]) continue;
+      arr[index] = sharp ? [arr[index][0], arr[index][1], 1] : [arr[index][0], arr[index][1]];
+    }
+  });
+  return keys.length;
 }
 
 const MIN_POINTS = { polygon: 3, points: 2, heights: 1, nodes: 1, entrances: 0 };

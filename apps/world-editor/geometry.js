@@ -14,6 +14,7 @@
 import { listOf, store } from './store.js';
 import { SpatialGrid, segmentHitsRect } from '@engine/math/spatialGrid.js';
 import { distanceToSegment } from '@engine/math/polygon.js';
+import { curveOutline, curvePieces } from '@engine/math/curve.js';
 
 export const KINDS = ['area', 'line', 'cave', 'light', 'player', 'empty', 'collection'];
 
@@ -49,11 +50,34 @@ export function pointsOf(kind, o) {
   return out;
 }
 
-/** All edges of one object: [{ key, a, b, ax, az, bx, bz }] (a, b = point keys) */
+// Curved outlines (engine/math/curve.js), cached per point array: recomputed only when a point changed.
+const outlineCache = new WeakMap();
+const signature = (pts, closed) => `${closed}|${pts.map((p) => p.join(',')).join(';')}`;
+function cached(pts, closed) {
+  const sig = signature(pts, closed);
+  let c = outlineCache.get(pts);
+  if (!c || c.sig !== sig) {
+    c = { sig, pieces: curvePieces(pts, closed), outline: curveOutline(pts, closed) };
+    outlineCache.set(pts, c);
+  }
+  return c;
+}
+
+/** The smooth outline of an area polygon (closed) or a line (open), as drawn and as the generators see it. */
+export function outlineOf(pts, closed) {
+  return cached(pts, closed).outline;
+}
+
+/**
+ * All edges of one object: [{ key, a, b, ax, az, bx, bz, path? }] (a, b = point keys).
+ * Areas and lines: `path` = the curved piece between the two points (polyline): drawing, clicks and rectangle
+ * selection use it, so an edge is picked where you see it.
+ */
 export function edgesOf(kind, o) {
   const out = [];
   const chain = (list, pts, closed) => {
     const n = pts.length;
+    const pieces = cached(pts, closed).pieces;
     for (let i = 0; i < (closed ? n : n - 1); i++) {
       const j = (i + 1) % n;
       out.push({
@@ -61,6 +85,7 @@ export function edgesOf(kind, o) {
         a: pointKey(kind, o.id, list, i),
         b: pointKey(kind, o.id, list, j),
         ax: pts[i][0], az: pts[i][1], bx: pts[j][0], bz: pts[j][1],
+        path: pieces[i],
       });
     }
   };
@@ -112,8 +137,9 @@ export function setPoint(key, x, z) {
   const { kind, id, list, index } = parseKey(key);
   const o = objectOf(kind, id);
   if (!o) return;
-  if (list === 'polygon') o.polygon[index] = [x, z];
-  else if (list === 'points') o.points[index] = [x, z];
+  // [x, z] or [x, z, 1] (sharp corner): the flag stays
+  if (list === 'polygon') o.polygon[index] = [x, z, ...o.polygon[index].slice(2)];
+  else if (list === 'points') o.points[index] = [x, z, ...o.points[index].slice(2)];
   else if (list === 'heights') o.heights[index] = [x, z, o.heights[index][2]];
   else if (list === 'pos') o.p = [x, o.p[1], z];
   else if (list === 'nodes') o.nodes[index].p = [x, o.nodes[index].p[1], z];
@@ -158,7 +184,12 @@ function getIndex() {
       const r = p.r ?? 0;
       points.insert({ ...p, kind, id: o.id, r }, p.x - r, p.z - r, p.x + r, p.z + r);
     }
-    const addEdge = (e) => edges.insert({ ...e, kind, id: o.id }, Math.min(e.ax, e.bx), Math.min(e.az, e.bz), Math.max(e.ax, e.bx), Math.max(e.az, e.bz));
+    const addEdge = (e) => {
+      const pts = e.path ?? [[e.ax, e.az], [e.bx, e.bz]];
+      const xs = pts.map((p) => p[0]);
+      const zs = pts.map((p) => p[1]);
+      edges.insert({ ...e, kind, id: o.id }, Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs));
+    };
     for (const e of edgesOf(kind, o)) addEdge(e);
     if (kind === 'cave') {
       const nodes = new Map(o.nodes.map((n) => [n.id, n]));
@@ -186,7 +217,13 @@ export function edgesInRect(x0, z0, x1, z1, { objectOnly = false } = {}) {
   const out = [];
   getIndex().edges.query(x0, z0, x1, z1, (e) => {
     if (e.objectOnly && !objectOnly) return;
-    if (segmentHitsRect(e.ax, e.az, e.bx, e.bz, x0, z0, x1, z1)) out.push(e);
+    const pts = e.path ?? [[e.ax, e.az], [e.bx, e.bz]];
+    for (let k = 0; k + 1 < pts.length; k++) {
+      if (segmentHitsRect(pts[k][0], pts[k][1], pts[k + 1][0], pts[k + 1][1], x0, z0, x1, z1)) {
+        out.push(e);
+        return;
+      }
+    }
   });
   return out;
 }
@@ -223,12 +260,20 @@ export function pointsNear(x, z, r, { withRadius = false, filter = (_p) => true 
   return out.sort((a, b) => a.d - b.d);
 }
 
+/** Distance from (x, z) to an edge (its curved path, if it has one). */
+function edgeDistance(x, z, e) {
+  const pts = e.path ?? [[e.ax, e.az], [e.bx, e.bz]];
+  let d = Infinity;
+  for (let k = 0; k + 1 < pts.length; k++) d = Math.min(d, distanceToSegment(x, z, pts[k], pts[k + 1]));
+  return d;
+}
+
 /** Every edge within `r` meters (closest first), each with its distance d. */
 export function edgesNear(x, z, r, { objectOnly = false, filter = (_e) => true } = {}) {
   const out = [];
   getIndex().edges.query(x - r, z - r, x + r, z + r, (e) => {
     if ((e.objectOnly && !objectOnly) || !filter(e)) return;
-    const d = distanceToSegment(x, z, [e.ax, e.az], [e.bx, e.bz]);
+    const d = edgeDistance(x, z, e);
     if (d <= r) out.push({ ...e, d });
   });
   return out.sort((a, b) => a.d - b.d);
@@ -240,7 +285,7 @@ export function nearestEdge(x, z, r, { objectOnly = false, filter = (_e) => true
   let bestD = r;
   getIndex().edges.query(x - r, z - r, x + r, z + r, (e) => {
     if ((e.objectOnly && !objectOnly) || !filter(e)) return;
-    const d = distanceToSegment(x, z, [e.ax, e.az], [e.bx, e.bz]);
+    const d = edgeDistance(x, z, e);
     if (d <= bestD) {
       bestD = d;
       best = { ...e, d };

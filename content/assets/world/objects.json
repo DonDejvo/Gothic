@@ -1,7 +1,7 @@
 {
   "format": "gothic-objects",
   "version": 1,
-  "count": 10985,
+  "count": 12395,
   "floatsPerObject": 8,
   "models": [
     "pine_1",
@@ -47,6 +47,18 @@
     "fern_1",
     "fern_2",
     "reeds_1",
-    "reeds_2"
+    "reeds_2",
+    "mushroom_small_1",
+    "mushroom_small_2",
+    "mushroom_small_3",
+    "mushroom_red_1",
+    "mushroom_red_2",
+    "mushroom_big_1",
+    "mushroom_big_2",
+    "mushroom_cave_1",
+    "mushroom_cave_2",
+    "roots_1",
+    "roots_2",
+    "roots_3"
   ]
 }

@@ -44,10 +44,11 @@ export async function loadObjects(device) {
         impostorLayer: 0,
         impostorSphere: m.impostor?.sphere ?? m.sphere,
         impostor: m.impostor,
+        collider: m.collider ?? null, // engine/physics/world.js
       };
     }),
   );
-  // impostor atlases: one layer per model group (variants share theirs), loaded like terrain textures
+  // impostor atlases: one layer per model variant (each has its own 9 pictures), loaded like terrain textures
   const files = [];
   for (const m of models) {
     if (!m.impostor) continue;
@@ -57,8 +58,8 @@ export async function loadObjects(device) {
   }
   const impostors = files.length
     ? await loadTerrainSurface(device, {
-        size: files[0].width ?? 256,
-        height: files[0].height ?? 128,
+        size: files[0].width ?? 576,
+        height: files[0].height ?? 64,
         tileMeters: 1,
         maxLayers: 256,
         layers: files.map((f) => ({ id: f.color, color: '#3a4a30', albedo: f.color, normal: f.normal })),

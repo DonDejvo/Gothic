@@ -1,6 +1,6 @@
 // Per-frame uniform buffer (bind group 0 for every pipeline). Layout = engine/shaders/common/frame.wgsl.
 
-const FLOATS = 16 + 11 * 4; // one mat4 + eleven vec4
+const FLOATS = 16 + 12 * 4; // one mat4 + twelve vec4
 
 export class FrameUniforms {
   /** @param {GPUDevice} device */
@@ -20,20 +20,24 @@ export class FrameUniforms {
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
     device.queue.writeBuffer(this.lightBuffer, 0, this.lightData);
+    const VF = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT;
     this.layout = device.createBindGroupLayout({
       label: 'frame',
       entries: [
-        { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+        { binding: 0, visibility: VF, buffer: { type: 'uniform' } },
         { binding: 1, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+        // horizon map (terrain shadows, common/lighting.wgsl): directions 0..3 and 4..7, + a linear sampler
+        { binding: 2, visibility: VF, texture: { sampleType: 'float' } },
+        { binding: 3, visibility: VF, texture: { sampleType: 'float' } },
+        { binding: 4, visibility: VF, sampler: { type: 'filtering' } },
       ],
     });
-    this.bindGroup = device.createBindGroup({
-      layout: this.layout,
-      entries: [
-        { binding: 0, resource: { buffer: this.buffer } },
-        { binding: 1, resource: { buffer: this.lightBuffer } },
-      ],
-    });
+    this.horizonSampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
+    // no horizon map yet: 1 x 1 "nothing in the way anywhere"
+    const empty = () => device.createTexture({ size: [1, 1], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING });
+    this.horizonTextures = [empty(), empty()];
+    this.horizonSpacing = 0;
+    this.makeBindGroup();
 
     // Fixed afternoon light until the day/night cycle exists. Linear color values.
     this.sunDir = normalize([-0.45, 0.55, -0.35]);
@@ -41,6 +45,7 @@ export class FrameUniforms {
     this.skyZenith = [0.18, 0.32, 0.6];
     this.skyHorizon = [0.62, 0.68, 0.74];
     this.fog = [0.0009, 0.012, 20]; // density per meter, height falloff per meter, base height
+    this.stars = 0; // 0..1, set from the day cycle
     /** set by WaterPass: water surface height above the camera position, or null (not under water) */
     this.waterAbove = /** @type {((p: ArrayLike<number>) => number | null) | null} */ (null);
     /** this frame: surface height of the water the camera is in, or null */
@@ -63,14 +68,57 @@ export class FrameUniforms {
     vec4(d, 36, this.sunColor, 0);
     vec4(d, 40, this.skyZenith, 0);
     vec4(d, 44, this.skyHorizon, 0);
-    vec4(d, 48, this.fog, 0);
+    vec4(d, 48, this.fog, this.stars);
     d[52] = debug.showLevels ? 1 : 0;
     d[53] = debug.showGrid ? 1 : 0;
     d[54] = debug.flatColors ? 1 : 0;
     this.underwater = this.waterAbove?.(camera.position) ?? null;
     d[56] = this.underwater !== null ? 1 : 0;
     d[57] = this.underwater ?? 0;
+    d[60] = this.horizonSpacing;
+    d[61] = this.horizonSpacing > 0 ? 1 : 0;
     this.device.queue.writeBuffer(this.buffer, 0, d);
+  }
+
+  makeBindGroup() {
+    this.bindGroup = this.device.createBindGroup({
+      layout: this.layout,
+      entries: [
+        { binding: 0, resource: { buffer: this.buffer } },
+        { binding: 1, resource: { buffer: this.lightBuffer } },
+        { binding: 2, resource: this.horizonTextures[0].createView() },
+        { binding: 3, resource: this.horizonTextures[1].createView() },
+        { binding: 4, resource: this.horizonSampler },
+      ],
+    });
+  }
+
+  /**
+   * The terrain's horizon map (world/horizon.bin, Build Lighting): 2 RGBA textures, 8 directions.
+   * @param {{ width: number, height: number, spacing: number, a: Uint8Array, b: Uint8Array } | null} map
+   */
+  setHorizon(map) {
+    if (!map) return;
+    for (const t of this.horizonTextures) t.destroy();
+    this.horizonTextures = [map.a, map.b].map((data) => {
+      const t = this.device.createTexture({ label: 'horizon map', size: [map.width, map.height], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+      this.device.queue.writeTexture({ texture: t }, data, { bytesPerRow: map.width * 4 }, [map.width, map.height]);
+      return t;
+    });
+    this.horizonSpacing = map.spacing;
+    this.makeBindGroup();
+  }
+
+  /**
+   * Light of the time of day (engine/world/dayCycle.js dayLight): sun or moon, sky colors, stars.
+   * @param {{ lightDir: number[], lightColor: number[], zenith: number[], horizon: number[], stars: number }} l
+   */
+  setDayLight(l) {
+    this.sunDir = l.lightDir;
+    this.sunColor = l.lightColor;
+    this.skyZenith = l.zenith;
+    this.skyHorizon = l.horizon;
+    this.stars = l.stars;
   }
 
   /**

@@ -13,10 +13,11 @@
 import { hash2 } from '../../engine/math/rng.js';
 import { distanceToSegment, pointInPolygon } from '../../engine/math/polygon.js';
 import { underLake } from '../water/water.js';
+import { curvedWorld } from '../recipes/curved.js';
 
 /** Floats per placed object: x, y, z, yaw (radians), scale, model index, 0, 0. */
 export const OBJECT_FLOATS = 8;
-export const SCATTER_GENERATOR = 'scatter@2'; // 2: nothing under lake water
+export const SCATTER_GENERATOR = 'scatter@3'; // 2: nothing under lake water, 3: curved outlines
 
 /**
  * @param {any} world        world.json
@@ -27,7 +28,8 @@ export const SCATTER_GENERATOR = 'scatter@2'; // 2: nothing under lake water
  * @param {{ sample: (x: number, z: number) => number }} ground  heightmap
  * @returns {{ data: Float32Array, count: number, perModel: Record<string, number> }}
  */
-export function scatterObjects(world, terrainTypes, models, ground) {
+export function scatterObjects(recipeWorld, terrainTypes, models, ground) {
+  const world = curvedWorld(recipeWorld); // areas and lines as their smooth curves
   const size = world.size ?? 2048;
   /** group or id -> model indices */
   const variants = new Map();

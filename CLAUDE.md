@@ -49,6 +49,9 @@ Recipes: `content/recipes/{textures,terrain-types,world}.json`. Validator: `gen/
   The texture lab still regenerates single / selected / stale textures.
 - Exact parameters, explicit seeds: same recipe = same output. Nothing random without a seed in the recipe.
 - Textures: a predefined list in `textures.json` (n grass, m rock, ... cave set) covering Gothic-like terrain.
+- Curved outlines (user decision): area outlines and lines are smooth curves through their points (centripetal
+  Catmull-Rom, `engine/math/curve.js`); a point `[x, z, 1]` is a sharp corner (V in the editor). Generators see the
+  curves through `curvedWorld()` (`gen/recipes/curved.js`); the editor draws / hit-tests the same curves.
 - Terrain generator input = `world.json`: polygon areas with a terrain type (shown as a color) and height
   points; heights interpolated inside each area, then blended between neighbors over `edge` meters;
   gaps get type + height interpolated from neighbors. Lines for paths/rivers. Uses the terrain textures.
@@ -125,11 +128,14 @@ GPU:
 4. Draw terrain (the big occluder: hills, cliffs).
 5. Compute: build the Hi-Z pyramid from that depth (each level keeps the farthest depth of 4 texels).
 6. Compute cull pass, one thread per candidate:
-   Hi-Z occlusion test -> if visible, pick LOD by distance -> append index to that (mesh, LOD) list
-   and bump its instance count in the indirect draw arguments (atomics).
-7. Draw each (mesh type, LOD) with `drawIndexedIndirect`. The CPU never reads the counts back.
-   (`firstInstance` in indirect draws needs the optional `indirect-first-instance` feature;
-   if missing, pass each list's base offset via a dynamic-offset binding.)
+   Hi-Z occlusion test -> if visible, pick mesh or impostor by distance -> mesh: append ALL its clusters
+   ((object << 12) | cluster) to its shading variant's list with one atomic add; impostor: append the object
+   to the impostor list. The atomic adds are the instance counts of the indirect draws.
+7. 4 indirect draws for all objects of all model types (user decision): one `drawIndirect` per mesh shading
+   variant (opaque, cutout, triplanar; 192 vertices = one 64-triangle cluster per instance) + one
+   `drawIndexedIndirect` for all impostors. All meshes are in ONE shared vertex + index buffer; the vertex shader
+   reads its vertex itself ("vertex pulling"). The CPU never reads the counts back. Each list's start comes
+   through a dynamic-offset uniform (no `indirect-first-instance` feature needed).
 8. Sky, then debug overlay.
 - When dynamic shadows are added: each cascade is a separate render from the sun's view and needs its
   own caster list (casters off-screen can throw shadows into view). The same BVH walk then also tests
@@ -139,9 +145,9 @@ GPU:
   first, build Hi-Z, test the rest) so huts/rocks/cave walls also occlude.
 
 ### Impostors
-- Far trees drawn as one camera-facing quad showing a pre-rendered picture of the tree.
-- Baked in the model lab from many view directions (e.g. 8x8 over the upper hemisphere) into an atlas:
-  albedo + normal + depth, so they are lit at runtime by the day/night lighting. Exported as images.
+- Far trees drawn as pre-rendered pictures on quads: an upright quad facing the camera in xz (2 nearest of 8
+  side pictures) + a flat quad with the picture from above (fades in when looking down). One atlas per variant.
+- Baked in the model lab: albedo + normal + depth, so they are lit at runtime by the day/night lighting.
 - Full mesh closer than `impostorFrom` (trees 120 m), impostor beyond. Crossfade to hide popping: later if needed.
 - Mobile caveat: leaf cut-outs use `discard`, which hurts tile GPUs; keep foliage overdraw low.
 
@@ -177,7 +183,8 @@ Final light = `sunColor(t) * sunVisibility * N.L  +  skyColor(t) * skyVisibility
 
 ## Rendering defaults
 - Forward rendering, as few render passes as possible.
-- Render resolution = CSS size x min(devicePixelRatio, 1.5).
+- Render resolution = CSS size x min(devicePixelRatio, render scale); render scale = debug panel slider, default 2
+  (user decision: 1.5 looked soft on ~3x phone screens).
 - Distance + height fog in every shader (hides far LOD and the world edge).
 - Sky: fullscreen triangle after opaque geometry, only where depth is still the far plane.
 - Debug overlay (plain HTML): FPS, frame time, draw calls, terrain squares, objects
@@ -298,6 +305,8 @@ tests/                     Vitest: quadtree, frustum, BVH, RNG, io round-trips
 7. DONE: lighting. One shading function `engine/shaders/common/lighting.wgsl` (shade(): sun + sky
    [scaled by "daylight"] + baked local light + dynamic lights + constant ambient, no shadows) used by terrain and caves.
    Caves use normal maps (top projection for region textures, triplanar for the slope texture).
+   Models: uv-mapped surfaces (bark, cut wood, cards) normal-mapped per pixel without mesh tangents (object.wgsl
+   `bumpUv`: surface directions of u and v from screen-space derivatives), rocks triplanar, both at strength 1.6.
    Dynamic lights: uniform array of 8 in the frame bind group (`FrameUniforms.setLights`); light 0 =
    the torch at the camera (`engine/core/torch.js`, L key, on-screen button in the game).
    Static lights: world.json `lights`, placed in the world editor, baked by `gen/lights/bake.js`
@@ -321,8 +330,8 @@ tests/                     Vitest: quadtree, frustum, BVH, RNG, io round-trips
    recipe `content/recipes/models.json`), scatter rules in terrain-types (`gen/scatter/scatter.js`, run by
    Build Geometry -> `world/objects.{json,bin}`), BVH frustum walk (CPU) -> candidates -> Hi-Z pyramid
    (`engine/render/hiz.js`, farthest depth per 2x2) -> cull compute (`objectCull.wgsl`: the object's BVH box (not the sphere: it reached into caves) -> screen rect ->
-   Hi-Z level with <= 2x2 texels, LOD by distance, atomic append) -> drawIndexedIndirect per (model, LOD)
-   with a dynamic-offset uniform for the list start (no `indirect-first-instance` needed).
+   Hi-Z level with <= 2x2 texels, LOD by distance, atomic append) -> one indirect draw per shading variant over
+   64-triangle clusters of all models (shared buffers, `buildMeshPool` in objectPass.js) + one for all impostors.
    Renderer: with objects, pass 1 terrain + caves, compute Hi-Z + cull, pass 2 objects + sky.
    Debug overlay: objects in the world / frustum culled / occluded / drawn (meshes + impostors, async readback),
    "Occlusion culling" toggle, "BVH nodes" + "Object bounds" (colored by result, no depth test), "Hi-Z mip N"
@@ -333,11 +342,31 @@ tests/                     Vitest: quadtree, frustum, BVH, RNG, io round-trips
    (bark/card/rings generators, `use: "object"` textures), export mesh + impostor atlases + `models/models.json` +
    `models/textures.json`. Scatter rules name model groups. Game: object.wgsl opaque / cutout (alpha cards) /
    triplanar (rocks), wind sway. Model lab user decisions: parametric branching, 2D card generators,
-   512² impostor atlas (8x8 views), simple wind.
-   DONE impostors (user decision: 2 pictures, side + top, quad always facing the camera, one per model group,
+   simple wind.
+   DONE impostors (user decision, final: per VARIANT, 8 side pictures + 1 top, 64 px each in a 576 x 64 atlas;
+   upright side quad facing the camera in xz blending the 2 nearest sides + flat top quad, only one drawn: side below 52.5° elevation, top from 52.5° (no fade);
    ALL impostors in ONE draw call); LOD 1 removed (only full mesh + impostor), trunk holes fixed
-   (see docs/models.md). OPEN: mesh draw calls (one per model variant; options in docs/models.md).
-   NEXT: runtime grass field, hand-placed objects. Later: day/night + horizon maps, flicker, shadows, player.
+   (see docs/models.md). DONE: mesh draw calls independent of the model count: one shared vertex + index buffer,
+   clusters of 64 triangles (model lab sorts triangles along a Z-order curve, `gen/models/clusters.js`), 3 mesh
+   draws + 1 impostor draw (was ~45 + 1). Later: per-cluster culling (frustum + facing) in the cull pass.
+   NEXT: hand-placed objects. Later: object shadows (shadow maps), third-person player.
+10. DONE: ground foliage (card colors matched to their ground textures' average color, user request; user decisions: grows by ground TEXTURE, alpha cards, grass + ferns + flowers; then: generate only in view, radius 150 m (debug slider), thinner with distance).
+   Rules per terrain texture in textures.json (`foliage`, edited in the texture lab), copied into world/layers.json
+   by Build Geometry. Game: `engine/render/foliagePass.js`: nothing stored; every frame a compute pass
+   (`foliagePlace.wgsl`, one thread per 1 m world cell of the rectangle covering what the view sees within the
+   radius (`viewRect`), cells that cannot be in view exit at once; the radius is the real 3D distance (flying high = no
+   foliage); up to 8 hashed candidates per cell, so tufts
+   never slide) picks rules from the splat map; density full up to 15 m then 15/distance, fades over the last quarter
+   of the radius; each tuft grows from size 0 where it first appears to full size 20% closer (no popping), tufts that
+   appear far away are up to 1.4x bigger (fixed per tuft); skips slopes > 40° and tufts out of view; appends tufts +
+   indirect count; ONE drawIndirect (`foliage.wgsl`: per rule shape "tuft" = 3 crossed card quads or "rosette" =
+   5 fronds leaning out (ferns), alpha test, up-facing normal, wind). Distance = a density BUDGET (3/m² at 15 m, falling
+   with 1/distance; tall plants get more, up to 4x), so sparse woodland foliage is as far out as meadow grass.
+   Mushrooms (`gen/models/mushroom.js`, cap textures from the texture lab's `cap` generator: brown, red spotted,
+   pale) in the woods (scatter) and caves; cave ceiling roots (`gen/models/roots.js`). Caves: terrain-types.json
+   `caveScatter` rules (surface floor/ceiling) place objects on the cave meshes (`gen/scatter/caveScatter.js`, in
+   Build Geometry); objects.bin float 6 = darkness (no sun/sky deep in caves, like cave.wgsl).
+   Water edge: rules with `shore: true` (reeds, cattails) x the shore map (`gen/water/shore.js`, world/shore.bin).
 9. DONE: water (user decisions: rivers = `depth` above the bed, waterfalls automatic where the surface drops steeply;
    lake waves = lighting only; blend + depth tint, no refraction pass; ripples/foam from the texture lab).
    Recipe: area `water { height, waves }`, line `water { depth, speed, reverse }` (editor: area / line panels; map
@@ -348,6 +377,26 @@ tests/                     Vitest: quadtree, frustum, BVH, RNG, io round-trips
    vertex, foam fades in/out, streak stretch baked into v, sheet narrowed to the gorge + pushed 1.5 m off the face. Triangles sorted lowest first
    + water writes depth (blended): depth keeps nearer water in front from every side, sort handles the view from above. Under water: `frame.water` (CPU lookup
    `engine/world/waterSurface.js`) switches applyFog to murky underwater fog, sky to water color, surface from below.
+
+11. DONE: day cycle (user decisions: sky + sun + terrain shadows, no object shadows yet; 24 real min per day + debug
+   slider/speed). `engine/world/dayCycle.js` (tested): sun rises east 6:00, south at noon (60° peak), sets west
+   18:00; colors keyed by sun elevation (night / twilight / golden hour / day); at night the moon is the light
+   (`frame.sunDir/sunColor`), stars in sky.wgsl (`frame.fog.w`). Terrain shadows: horizon map (`gen/bake/horizon.js`,
+   GPU, Build Lighting) 1025² x 8 directions u8 (world/horizon.{json,bin}, 2 RGBA planes), frame bind group
+   bindings 2-4; `skyAt()` in lighting.wgsl: sun visible if elevation > horizon angle in the sun's direction (2
+   nearest of 8 blended, soft edge), sky visibility = mean(1 - sin(angle)). Baked static lights flicker (`flicker()`).
+   Debug panel: Time of day slider, Speed (paused/1x/10x/60x), Time stat.
+12. DONE: collisions (user decisions: own kinematic code, no library; colliders auto per generator + override in the
+   model lab). `engine/physics/`: `geometry.js` (segment-triangle, segment-segment closest points), `world.js`
+   (terrain triangles on demand minus cave holes, cave mesh triangles in a 4 m grid, object colliders in an 8 m
+   grid moved/turned/scaled on demand), `character.js` (capsule r 0.35 h 1.8: walk/run/jump, gravity, push-out in
+   small steps, ground = surfaces up to 50°: pushed straight up, steeper = walls, triangles one-sided (front
+   only), ground snap downhill). Tests: tests/physics.test.js. Game: Walk mode (default, `WalkController`, Space
+   jump, on-screen Jump on touch) / Fly (F or debug panel). Model colliders: `gen/models/collider.js` (+ `hull.js`,
+   32-direction extreme points -> incremental hull): trees/logs/stumps = trunk capsules (generator hints), rocks =
+   hull, big mushroom = stem capsule + cap hull, plants/small mushrooms/roots = none; recipe `collider` {type
+   auto/none/capsule/box/hull/mesh, radius, height, fit}; exported in models/models.json `collider.shapes`; model
+   lab Collider section + orange wireframe. Not yet: step-up for stairs, the editor's ▶ Play still flies.
 
 ## Commands
 - `npm run dev`: dev server (HTTPS, self-signed) on port 5173; launcher at `/`, game at `/apps/game/`.

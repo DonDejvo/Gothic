@@ -4,7 +4,7 @@
 import { h } from '@ui/dom.js';
 import { validateWorld } from '@gen/recipes/validate.js';
 import { edit, find, listOf, select, selected, setTool, store, uniqueId } from './store.js';
-import { deleteActive, selectWhole } from './map.js';
+import { deleteActive, selectWhole, sharpState, toggleSharp } from './map.js';
 import { allObjects, modeSet, objectKey, withDescendants } from './geometry.js';
 import { HAS_HEIGHT, anchorOf, currentOffset, followsParent, heightParent, offsetOf, terrainAt } from './parentHeight.js';
 import { LAKE_DEFAULTS, RIVER_DEFAULTS } from '@gen/water/water.js';
@@ -387,6 +387,7 @@ function worldProps(ctx) {
         h('li', null, 'The ring with a cross is the pivot for rotate / scale: D (pivot tool) places it, C puts it back in the center'),
         h('li', null, 'A: select all, Alt+A or Esc: select none'),
         h('li', null, 'Double-click an edge (select tool): insert a point. Delete: remove the selection'),
+        h('li', null, 'Area outlines and paths are smooth curves through their points. V (vertex mode): selected points become sharp corners, or smooth again'),
         h('li', null, 'Ctrl+Z / Ctrl+Y: undo / redo'),
       ),
     ),
@@ -415,6 +416,7 @@ function areaProps(a, ctx) {
       h('button', { class: 'small', disabled: i === 0, onclick: () => move(-1), title: 'draw earlier (below others)' }, '▲'),
       h('button', { class: 'small', disabled: i === list.length - 1, onclick: () => move(1), title: 'draw later (on top)' }, '▼'),
     ),
+    sharpField('area', a),
     detailFields(a),
     waterFields(a, 'area'),
     h('h3', null, 'Height points'),
@@ -507,6 +509,16 @@ function waterFields(o, kind) {
   );
 }
 
+/** "Sharp corner" for the selected points of this area / line (vertex mode); nothing when none are selected. */
+function sharpField(kind, o) {
+  const prefix = `${kind}/${o.id}/`;
+  if (![...store.selVertices].some((k) => k.startsWith(prefix))) return null;
+  const st = sharpState();
+  const box = /** @type {HTMLInputElement} */ (h('input', { type: 'checkbox', checked: st.all, onchange: (e) => toggleSharp(e.target.checked) }));
+  box.indeterminate = st.some && !st.all;
+  return field(`sharp corner (V)`, box, `${st.count} selected point(s): on = a corner, the outline arrives and leaves straight; off = smooth curve through the point`);
+}
+
 function lineProps(l, ctx) {
   statusFn = ctx.onStatus;
   return [
@@ -517,6 +529,7 @@ function lineProps(l, ctx) {
     field('flatten 0..1', num(l.flatten, (v) => edit(() => (l.flatten = Math.min(1, Math.max(0, v)))), { step: 0.1 }), '1 = level across, like a road'),
     field('carve (m)', num(l.carve, (v) => edit(() => (l.carve = v)), { step: 0.1 }), 'how deep the line is sunk into the ground'),
     waterFields(l, 'line'),
+    sharpField('line', l),
     h('p', { class: 'dim' }, `${l.points.length} points. Double-click the line to add a point.`),
   ];
 }

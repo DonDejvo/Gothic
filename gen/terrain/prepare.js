@@ -5,13 +5,14 @@
 // Record layouts (offsets in floats) must match gen/terrain/shaders/terrain.wgsl.
 
 import { fitHeightModel } from './heightModel.js';
+import { curvedWorld } from '../recipes/curved.js';
 
 export const AREA_STRIDE = 24;
 export const LINE_STRIDE = 16;
 export const TYPE_STRIDE = 8;
 export const LIMITS = { areas: 128, types: 16, textures: 32 };
 
-export const TERRAIN_GENERATOR = 'terrain@5'; // 2: writes world/layers.json, 3: softer texture hand-over, 4: no hole byte (holes come from caves.json), 5: layers.json lists terrain textures only
+export const TERRAIN_GENERATOR = 'terrain@6'; // 2: writes world/layers.json, 3: softer texture hand-over, 4: no hole byte (holes come from caves.json), 5: layers.json lists terrain textures only, 6: curved area outlines and lines
 
 /**
  * Textures the terrain uses (splat layers): every textures.json entry without a `use` (or "terrain").
@@ -33,17 +34,25 @@ export const TILE_METERS = 4;
 export function terrainLayers(textures, terrainTypes) {
   const colorOf = new Map();
   for (const t of terrainTypes.types) for (const [id] of t.textures) if (!colorOf.has(id)) colorOf.set(id, t.color);
+  // ground foliage (grass, ferns, flowers): the card textures used by any rule, in order of first use
+  const cards = [];
+  const cardIndex = (id) => (cards.includes(id) ? cards.indexOf(id) : cards.push(id) - 1);
+  const list = terrainTextureList(textures);
+  const layers = list.map((t) => ({
+    id: t.id,
+    color: colorOf.get(t.id) ?? t.params?.baseColor ?? '#808080',
+    albedo: `textures/${t.id}.albedo.png`,
+    normal: `textures/${t.id}.normal.png`,
+    foliage: (t.foliage ?? []).map((r) => ({ card: cardIndex(r.card), density: r.density, height: r.height, ...(r.shore ? { shore: true } : {}), ...(r.shape === 'rosette' ? { shape: 'rosette' } : {}) })),
+  }));
+  const cardEntry = (id) => textures.textures.find((x) => x.id === id);
   return {
     format: 'gothic-terrain-layers',
     version: 1,
     size: textures.size,
     tileMeters: TILE_METERS,
-    layers: terrainTextureList(textures).map((t) => ({
-      id: t.id,
-      color: colorOf.get(t.id) ?? t.params?.baseColor ?? '#808080',
-      albedo: `textures/${t.id}.albedo.png`,
-      normal: `textures/${t.id}.normal.png`,
-    })),
+    layers,
+    foliageCards: cards.map((id) => ({ id, color: cardEntry(id)?.params?.baseColor ?? '#5a7a32', albedo: `textures/${id}.albedo.png`, normal: `textures/${id}.normal.png` })),
   };
 }
 
@@ -56,6 +65,7 @@ export function terrainRecipeInput(world, terrainTypes, textures) {
     lines: world.lines,
     types: terrainTypes,
     textureOrder: terrainTextureList(textures).map((t) => t.id), // splat stores indices into this list
+    foliage: terrainTextureList(textures).map((t) => t.foliage ?? null), // copied into layers.json
   };
 }
 
@@ -64,7 +74,8 @@ export function terrainRecipeInput(world, terrainTypes, textures) {
  * @param {any} terrainTypes
  * @param {any} textures
  */
-export function prepareTerrain(world, terrainTypes, textures) {
+export function prepareTerrain(recipeWorld, terrainTypes, textures) {
+  const world = curvedWorld(recipeWorld); // areas and lines as their smooth curves
   const types = terrainTypes.types;
   if (world.areas.length > LIMITS.areas) throw new Error(`too many areas (max ${LIMITS.areas})`);
   if (types.length > LIMITS.types) throw new Error(`too many terrain types (max ${LIMITS.types})`);

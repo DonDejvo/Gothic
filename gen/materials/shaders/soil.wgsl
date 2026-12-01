@@ -28,6 +28,10 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   var rough = 0.9;
 
   if (debris == NEEDLES) {
+    // patches of near-black humus between the needles
+    let humus = smoothstep(0.1, 0.45, fbm(uv, 5, 4, 30u));
+    col *= 1.0 - 0.55 * humus;
+    h -= 0.05 * humus;
     // thin short lines lying flat, in random directions
     for (var layer = 0; layer < 3; layer++) {
       let cells = 18 + layer * 10;
@@ -49,7 +53,8 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
             let nh = h + 0.05 + 0.02 * f32(layer);
             if (nh > h) {
               h = nh;
-              col = mix(vec3f(0.5, 0.32, 0.16), vec3f(0.33, 0.21, 0.12), rnd(w.x, w.y, salt + 4u));
+              // needles: the ground's own color, a bit lighter and warmer (old ones darker), never bright orange
+              col = base * vec3f(1.25, 1.1, 0.9) * mix(1.5, 0.9, rnd(w.x, w.y, salt + 4u));
               rough = 0.8;
             }
           }

@@ -50,6 +50,7 @@ one texture, a selection, or only the stale ones (see Manifest).
 | `group` | Category, used by the UI (`grass`, `forest`, `dirt`, `path`, `mud`, `sand`, `gravel`, `rock`, `bark`, `cards`). |
 | `use` | Optional. `"terrain"` (default): terrain and cave textures; the splat map's texture indices count only these, in file order (max 32). `"object"`: only models use it (bark, cards, cut wood). `"water"`: the lake/river surface detail (generator `water`). Object and water textures are not loaded into the terrain arrays and don't count toward the 32. |
 | `generator` | `grass`, `soil`, `stones`, `rock` (tiling ground/rock), `bark` (tiling, u = around the trunk, v = along it), `rings` (cut wood end, a disc), `card` (alpha cut-out: needle tufts, leaf clusters, fern, reeds, grass, flowers; attach point = bottom middle, does not tile), `water` (tiling: ripple heights -> normal map; B of the normal image = FOAM PATTERN 0..1 instead of roughness; RGB of the albedo = foam color). Each defines its own `params`. |
+| `foliage` | Optional, terrain textures only: ground foliage grown where this texture is, up to 4 rules `[{ "card": "card_grass_meadow", "density": 3, "height": [0.35, 0.7] }]`. `card` = a card texture, `density` = tufts per square meter (all rules of a texture together at most 8), `height` = random range in meters, optional `shape`: `"tuft"` (default, 3 upright crossed cards: grass, reeds) or `"rosette"` (5 fronds leaning out: ferns), optional `shore: true` = grows only near water (density × the shore map: reeds, cattails). Placed every frame by the game in view of the camera (150 m radius, measured in 3D, full density up to 15 m, thinner beyond), see `engine/render/foliagePass.js`; Build Geometry copies the rules into `world/layers.json`. |
 | `params.seed` | Required for every generator. |
 | `params.*` | Defined (name, range, default) in `gen/materials/schemas.js`. Missing params use the default; the texture lab shows them all. |
 
@@ -101,6 +102,7 @@ more textures from the library and adds its own small-scale height detail.
 | `variationScale` | Size in meters of the patches of that noise pattern (30 = patches roughly 30 m across). |
 | `detail.amplitude` | Height of the small bumps added on top of the interpolated height, in meters. Rock: large; path: ~0. |
 | `detail.scale` | Size of those bumps in meters. |
+| `caveScatter` | (Top level, next to `types`.) Objects on the cave meshes: `[{ "model": "mushroom_cave", "density": 40, "scale": [0.7, 1.5], "surface": "floor" }]`. `surface` = `floor` (triangles facing up) or `ceiling` (facing down; models hang from their origin, e.g. `roots`), density per 1000 m² of that surface. See `gen/scatter/caveScatter.js`. |
 | `scatter` | Optional. Objects placed on this type by "Build Geometry": `[{ "model": "pine", "density": 8, "scale": [0.7, 1.3], "maxSlope": 35 }]`. `model` = a model group (entry id in `recipes/models.json`, e.g. `pine` = all its variants; each placed object gets one variant, picked by hash) or a single variant id, `density` = objects per 1000 m², `scale` = random range, `maxSlope` = degrees. Jittered grid (one candidate per cell), skipped on paths/rivers and outside areas of this type; see `gen/scatter/scatter.js`. |
 | `slope` | On every terrain type, slopes steeper than `fromDeg` fade into `texture`, fully at `toDeg`. Cliffs get rock automatically. |
 
@@ -141,7 +143,7 @@ An area is a polygon with a terrain type and height points.
 
 | Field | Meaning |
 |---|---|
-| `polygon` | Corner points `[x, z]`, at least 3, in order (either direction), edges must not cross. |
+| `polygon` | Control points `[x, z]`, at least 3, in order (either direction), edges must not cross. The outline is a smooth curve through them (centripetal Catmull-Rom, `engine/math/curve.js`); `[x, z, 1]` marks a SHARP corner (the outline arrives and leaves in straight lines). Generators use the curve as a polyline (within 0.5 m of the true curve), see `gen/recipes/curved.js`. |
 | `heights` | Height points `[x, z, height]`, at least 1. Should lie inside the polygon. |
 | `edge` | Width in meters of the blend zone at the border with neighboring areas. Small = sharp step (a cliff), large = gentle slope. |
 | `detail` | Optional. Overrides the terrain type's `detail` for this area. |
@@ -197,7 +199,7 @@ Paths, roads, river beds: polylines drawn over areas.
 | Field | Meaning |
 |---|---|
 | `type` | Terrain type painted along the line. |
-| `points` | `[x, z]` points, at least 2. The line follows the terrain height underneath. |
+| `points` | `[x, z]` points, at least 2, a smooth curve through them like area outlines (`[x, z, 1]` = sharp corner; the ends are always straight). The line follows the terrain height underneath. |
 | `width` | Full width in meters. |
 | `edge` | Blend width at each side, in meters. |
 | `flatten` | 0..1. How much the terrain is leveled across the line (1 = flat cross-section, like a real road). |
@@ -408,6 +410,13 @@ Formats: `0` float32x3, `1` float32x2, `2` float32, `3` unorm8x4, `4` snorm8x4, 
 Semantic `8` = object extra (see below), `9` = water flow speed (float32), `10` = water params (unorm8x4). Format `8` = uint8x4.
 
 Models have ONE mesh (`models/<id>.mesh`, full detail) + an impostor for far away (no low-poly levels; user decision).
+Collider (`models/models.json` entry `collider`, model space at scale 1, `gen/models/collider.js`):
+`{ "shapes": [{ "type": "capsule", "a": [x,y,z], "b": [x,y,z], "r": 0.3 }, { "type": "hull", "vertices": [[x,y,z]...],
+"triangles": [[i,j,k]...] }, { "type": "mesh" }] }` (hull triangles counter-clockwise from outside; mesh = the
+model's own triangles); empty = walk through. Recipe override: `"collider": { "type": "auto" | "none" | "capsule" |
+"box" | "hull" | "mesh", "radius", "height", "fit" }`.
+Their triangles are ordered so that every run of 64 (a "cluster", the unit the game draws) is a compact patch of
+the model (`gen/models/clusters.js`); the game puts all model meshes into one shared vertex + index buffer.
 
 Object meshes (models, `gen/models/meshBuilder.js`): model space, origin at the bottom center, y up; triangles
 counter-clockwise seen from outside (cards: two copies, one per side). Vertex = 28 bytes:
@@ -420,6 +429,10 @@ texture layers uint8x4 (A, B, weight of B, 0) + baked light unorm8x4 (sqrt-encod
 air (seen from inside the cave). The layers are the terrain textures of the AREA above each vertex
 (paths and rivers are surface-only), using each type's `underground` textures.
 
+
+Ground foliage (since Build Geometry with `terrain@6` + foliage rules): every layer has `"foliage": [{ "card": 0, "density": 3, "height": [0.35, 0.7] }]`
+(card = index into `foliageCards`; plus `shape` / `shore` when set), and the file has `"foliageCards": [{ "id", "color", "albedo", "normal" }]`: the card
+textures the rules use, loaded by the game as one texture array.
 ### `recipes/models.json` and `models/models.json`
 
 Recipe, edited in the model lab (one model per line):
@@ -436,14 +449,15 @@ Recipe, edited in the model lab (one model per line):
 
 Exports (model lab "Export selected"):
 - `assets/models/<variant>.mesh`
-- `assets/models/<group>.impostor.color.png` + `.impostor.normal.png` (one per model GROUP, baked from its first
-  variant; all variants share it): 256 x 128 atlases of 2 pictures, 128 px each: left = from the side (direction
-  +x, eye height), right = from straight above (`engine/shaders/common/impostorViews.wgsl`); orthographic,
-  fitting the bounding sphere; picture right/up = `viewBasis`.
+- `assets/models/<variant>.impostor.color.png` + `.impostor.normal.png` (one per model VARIANT): 576 x 64
+  atlases of 9 pictures in one row, 64 px each: pictures 0..7 from the side at eye height, picture v from the
+  direction (cos(v·45°), 0, sin(v·45°)) in model space; picture 8 from straight above
+  (`engine/shaders/common/impostorViews.wgsl`); orthographic, fitting the bounding sphere; picture right/up = `viewBasis`.
   Color: albedo (sRGB) with AO multiplied in, alpha = coverage; transparent pixels are 0 (premultiplied).
   Normal: normal relative to the picture (x = right, y = up, z = toward the camera) * 0.5 + 0.5, alpha = depth
-  (0 = back of the sphere, 1 = front). The game shows the side picture on a quad that always faces the camera,
-  so its normals are turned with the quad.
+  (0 = back of the sphere, 1 = front). The game shows the 2 nearest side pictures (cross-faded) on an upright quad
+  that turns around the vertical axis to face the camera, and the top picture on a flat quad; by camera
+  elevation: only ONE is drawn, the side quad below 52.5°, the top quad from 52.5° on (no fade). Normals are turned back with each picture's own frame.
 - `assets/models/textures.json`: the object textures in layer order (every texture any model uses, in order of
   first use in the recipe), same shape as `world/layers.json`. The game loads them into two texture arrays.
 - `assets/models/models.json` (what the game and the scatter read):
@@ -451,7 +465,7 @@ Exports (model lab "Export selected"):
 { "format": "gothic-model-index", "version": 2, "models": [
   { "id": "pine_1", "group": "pine", "mesh": "models/pine_1.mesh", "impostorFrom": 120,
     "sphere": [-0.28, 9.92, 0.17, 12.23], "bounds": [-5.04, -0.4, -4.37, 4.47, 20.23, 4.71], "shading": "cutout", "triangles": 4612,
-    "impostor": { "color": "models/pine.impostor.color.png", "normal": "models/pine.impostor.normal.png", "views": 2, "width": 256, "height": 128,
+    "impostor": { "color": "models/pine_1.impostor.color.png", "normal": "models/pine_1.impostor.normal.png", "views": 9, "width": 576, "height": 64,
                   "sphere": [-0.28, 9.92, 0.17, 12.23] } } ] }
 ```
 `sphere` = bounding sphere at scale 1 (center xyz, radius): its center is where the impostor distance is measured from
@@ -462,6 +476,10 @@ Recipe input hashed per variant: generator, params (with its seed), impostorFrom
 (a model changes when the layer numbers change).
 
 ### `world/objects.json` + `world/objects.bin`
+
+8 floats per object: x, y, z, yaw (radians), scale, model index, darkness (0 = daylight, toward 1 = deep in a
+cave: no sun / sky light, see `gen/scatter/caveScatter.js`), 0. Objects on the surface come from the terrain types'
+`scatter` rules, objects in caves from terrain-types.json `caveScatter` (floor: mushrooms, stones; ceiling: roots).
 
 Placed objects, written by "Build Geometry" (scatter rules; hand-placed objects later).
 ```json
@@ -551,6 +569,19 @@ Shading (cheap, no extra render pass): drawn after everything opaque and the sky
 writes depth (nearer water hides farther water). How much of the ground shows through fades with the water crossed (depth from the heightmap
 texture / view steepness); Fresnel (Schlick: 2% reflection looking straight down, 100% looking flat across) mixes
 in the sky + sun glint; foam on waterfalls, fast water and shores.
+
+### `world/horizon.json` + `world/horizon.bin`
+
+Terrain shadows for every time of day (Build Lighting, `gen/bake/horizon.js`). `{ "width": 1025, "height": 1025,
+"spacing": 2, "directions": 8 }`. `.bin` = plane A (RGBA = directions 0..3) then plane B (directions 4..7),
+width x height x 4 bytes each, rows along +z. Direction k = k x 45° from +x toward +z. Byte = the highest terrain
+angle seen that way from 0.5 m above the ground, 0..255 = 0..90°.
+
+### `world/shore.json` + `world/shore.bin`
+
+Where foliage rules with `shore: true` grow (Build Geometry, `gen/water/shore.js`): a u8 grid on the splat map's
+grid (1025 x 1025, 2 m). 255 = in water up to 1.5 m deep, or on land next to water (fading to 0 at 10 m away),
+only where the ground is at most 6 m above that water's surface; 0 elsewhere. Header like the other grids.
 
 ### `world/lights.json`
 

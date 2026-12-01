@@ -177,3 +177,27 @@ body {
   white-space: pre-wrap;
   text-align: center;
 }
+
+/* ground foliage rules (terrain textures) */
+.foliage {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.foliage h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+.foliage-rule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0;
+}
+.foliage-rule select {
+  flex: 1 1 100%;
+}
+.small-number {
+  width: 58px;
+}

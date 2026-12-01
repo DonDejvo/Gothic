@@ -157,6 +157,14 @@ export function buildTree(p, layerOf) {
     ao: (q) => (cards.length ? 0.7 + 0.3 * inCrown(q) : 1),
   });
   tube(b, path, radii, sides, { ...barkOpts(p.trunkRadius), wind: (t) => 0.3 * t * t });
+  // collider hint (gen/models/collider.js): the trunk as a chain of capsules, up to the lowest branches
+  const top = Math.max(0.25, Math.min(0.9, p.branchStart + 0.1));
+  const k = Math.max(2, Math.round(top * segs));
+  b.colliderHint = [];
+  for (let i = 0; i < k; i += 2) {
+    const j = Math.min(k, i + 2);
+    b.colliderHint.push({ type: 'capsule', a: path[i], b: path[j], r: Math.max(0.08, radii[Math.min(j, segs - 1)] * 0.9) });
+  }
   for (const limb of limbs) {
     const limbSides = Math.max(3, Math.round(sides * 0.6));
     tube(b, limb.path, limb.radii, limbSides, { ...barkOpts(limb.radii[0]), wind: (t) => windAt(limb.path[0]) + t * 0.3 });

@@ -16,9 +16,13 @@ import { base64ToBytes, bytesToBase64 } from '@engine/io/base64.js';
 import { encodeMesh, parseMesh } from '@engine/io/mesh.js';
 import { bakeTerrain, bakeVertices, LIGHTMAP_SPACING } from '@gen/lights/bake.js';
 import { scatterObjects, SCATTER_GENERATOR } from '@gen/scatter/scatter.js';
+import { scatterCaves, CAVE_SCATTER_GENERATOR } from '@gen/scatter/caveScatter.js';
 import { loadObjects } from '@engine/io/objects.js';
 import { loadWater } from '@engine/io/water.js';
+import { loadHorizon } from '@engine/io/horizon.js';
+import { bakeHorizon, HORIZON_GENERATOR } from '@gen/bake/horizon.js';
 import { buildWater, WATER_GENERATOR } from '@gen/water/water.js';
+import { buildShoreMap, SHORE_SPACING } from '@gen/water/shore.js';
 import { edit, emit, store } from './store.js';
 import { alignToParents, terrainAt } from './parentHeight.js';
 import { MapView } from './map.js';
@@ -65,9 +69,13 @@ async function main() {
   Object.assign(globalThis, { editor: { store, app, geometry } }); // for poking around in the browser console
 
   app.map = new MapView(/** @type {HTMLCanvasElement} */ ($('map')), { onStatus: setHint });
-  app.surface = await loadTerrainSurface(gpu.device, terrainLayers(store.textures, store.types));
+  const layers = terrainLayers(store.textures, store.types);
+  app.surface = await loadTerrainSurface(gpu.device, layers);
   app.view3d = new View3D(gpu.device, /** @type {HTMLCanvasElement} */ ($('view3d')), app.surface);
   app.caveGen = new CaveGenerator(gpu.device);
+  if (layers.foliageCards.length) {
+    app.view3d.setFoliage(layers, await loadTerrainSurface(gpu.device, { layers: layers.foliageCards, size: layers.size, tileMeters: 1, maxLayers: 256 }));
+  }
   setupPanels($('objects'), $('props'), {
     map: app.map,
     onStatus: setHint,
@@ -95,8 +103,8 @@ async function main() {
 //   Bake lights:    every static light into the terrain light map and into every cave mesh
 // Badges in the top bar say which one is out of date.
 
-const GEOMETRY_GENERATOR = `${TERRAIN_GENERATOR}+${CAVE_GENERATOR}+${SCATTER_GENERATOR}+${WATER_GENERATOR}`;
-const LIGHTS_GENERATOR = 'lights@2';
+const GEOMETRY_GENERATOR = `${TERRAIN_GENERATOR}+${CAVE_GENERATOR}+${SCATTER_GENERATOR}+${WATER_GENERATOR}+shore@1+${CAVE_SCATTER_GENERATOR}`;
+const LIGHTS_GENERATOR = `lights@2+${HORIZON_GENERATOR}`;
 
 /** Everything the geometry depends on. */
 const geometryRecipeInput = () => ({
@@ -165,9 +173,11 @@ async function buildGeometry() {
   const regionsAt = (xz) => app.generator.regionsAt(prep, xz);
   const groundAt = (x, z) => store.terrain.heightmap.sample(x, z);
   let triangles = 0;
+  const caveMeshes = []; // for the cave scatter (mushrooms, stones, roots)
   for (const cave of store.world.caves ?? []) {
     setInfo(`Building cave ${cave.id}…`);
     const { mesh, holes, stats } = await app.caveGen.generate(cave, groundAt, regionsAt, []);
+    caveMeshes.push({ id: cave.id, mesh });
     const file = `caves/${cave.id}.mesh`;
     await saveFile(`assets/${file}`, new Uint8Array(encodeMesh(mesh)));
     info.caves.push({ id: cave.id, mesh: file, bounds: mesh.bounds.map((b) => Math.round(b * 100) / 100), hole: holeToJson(holes) });
@@ -179,7 +189,15 @@ async function buildGeometry() {
 
   // objects scattered by the terrain types' rules (trees, rocks, ...)
   setInfo('Scattering objects…');
-  const scattered = scatterObjects(store.world, store.types, app.models, store.terrain.heightmap);
+  const surface = scatterObjects(store.world, store.types, app.models, store.terrain.heightmap);
+  // + objects on the cave floors and ceilings (terrain-types.json caveScatter)
+  const inCaves = scatterCaves(caveMeshes, store.types.caveScatter ?? [], app.models, groundAt, store.world.seed ?? 0);
+  const scattered = {
+    data: Float32Array.from([...surface.data, ...inCaves.data]),
+    count: surface.count + inCaves.count,
+    perModel: { ...surface.perModel },
+  };
+  for (const [id, n] of Object.entries(inCaves.perModel)) scattered.perModel[`${id} (caves)`] = n;
   await saveFile('assets/world/objects.bin', new Uint8Array(scattered.data.buffer));
   await saveFile('assets/world/objects.json', JSON.stringify({ format: 'gothic-objects', version: 1, count: scattered.count, floatsPerObject: 8, models: app.models.map((m) => m.id) }, null, 2) + '\n');
   files.push('world/objects.json', 'world/objects.bin');
@@ -196,6 +214,15 @@ async function buildGeometry() {
   await saveFile('assets/world/water.json', JSON.stringify(waterInfo, null, 2) + '\n');
   files.push('world/water.json');
   await showWater();
+
+  // shore map: where foliage rules marked "only near water" grow (reeds, cattails); on the splat map's grid
+  setInfo('Building the shore map…');
+  const shore = buildShoreMap(water.mesh, groundAt, splatSize);
+  const shoreHeader = gridHeader({ width: splatSize, height: splatSize, type: 'u8', spacing: SHORE_SPACING });
+  await saveFile('assets/world/shore.json', JSON.stringify(shoreHeader, null, 2) + '\n');
+  await saveFile('assets/world/shore.bin', shore);
+  files.push('world/shore.json', 'world/shore.bin');
+  app.view3d.setShore({ width: splatSize, height: splatSize, data: shore });
 
   const manifest = await loadJsonOr('/assets/manifest.json', emptyManifest());
   for (const key of Object.keys(manifest.assets)) if (key === 'world:terrain' || key === 'world:heightmap' || key.startsWith('cave:')) delete manifest.assets[key]; // older per-step entries
@@ -228,6 +255,18 @@ async function bakeLights() {
   app.view3d.setBakedLight(patches);
   const files = ['world/lights.json'];
 
+  // horizon map: terrain shadows of the sun / moon at every time of day, and how open the sky is
+  setInfo('Baking the horizon map (terrain shadows)…');
+  const { heights, size } = store.terrain;
+  const horizon = await bakeHorizon(app.view3d.gpu.device, heights, size);
+  const both = new Uint8Array(horizon.a.length * 2);
+  both.set(horizon.a, 0);
+  both.set(horizon.b, horizon.a.length);
+  await saveFile('assets/world/horizon.json', JSON.stringify({ format: 'gothic-horizon', version: 1, width: horizon.width, height: horizon.height, spacing: horizon.spacing, directions: 8 }, null, 2) + '\n');
+  await saveFile('assets/world/horizon.bin', both);
+  app.view3d.setHorizon(horizon);
+  files.push('world/horizon.json', 'world/horizon.bin');
+
   // cave meshes: rewrite the baked-light bytes of every vertex, the geometry stays as built
   const info = await loadJsonOr('/assets/world/caves.json', null);
   const meshes = new Map();
@@ -248,7 +287,7 @@ async function bakeLights() {
   await saveFile('assets/manifest.json', JSON.stringify(manifest, null, 2) + '\n');
   app.manifest = manifest;
   emit('terrain');
-  setInfo(`Baked ${lights.length} light(s) into the terrain and ${meshes.size} cave(s) in ${((performance.now() - t0) / 1000).toFixed(1)} s.`);
+  setInfo(`Baked ${lights.length} light(s) into the terrain and ${meshes.size} cave(s), and the terrain shadows (horizon map), in ${((performance.now() - t0) / 1000).toFixed(1)} s.`);
 }
 
 /**
@@ -289,6 +328,7 @@ async function showWater() {
 async function loadExistingLights() {
   const info = await loadJsonOr('/assets/world/lights.json', null);
   if (info) app.view3d.setBakedLight(info.patches.map((p) => ({ ...p, data: base64ToBytes(p.data) })));
+  app.view3d.setHorizon(await loadHorizon());
 }
 
 async function loadExistingCaves() {
@@ -308,6 +348,8 @@ async function loadExistingTerrain() {
       /* no splat yet */
     }
     setTerrain(gridToFloat32(hGrid), splat);
+    const shore = await loadGrid('/assets/world/shore').catch(() => null); // reeds etc. grow near water
+    if (shore) app.view3d.setShore({ width: shore.header.width, height: shore.header.height, data: /** @type {Uint8Array} */ (shore.data) });
     setInfo('Showing the built terrain.');
   } catch {
     setInfo('Nothing built yet: press Build Geometry.');

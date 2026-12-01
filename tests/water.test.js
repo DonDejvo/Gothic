@@ -118,3 +118,23 @@ describe('water surface lookup', () => {
     expect(r.surfaceAt(50, 100)).toBeNull();
   });
 });
+
+import { buildShoreMap } from '../gen/water/shore.js';
+
+describe('shore map', () => {
+  it('255 in shallow water and next to it, fading away, 0 on high banks and far away', () => {
+    // lake water at 5 m over a bowl: ground 4.8 inside x,z 100..200 (shallow), rising to 30 m outside;
+    // a gentle beach on the west side (ground 6 m from x 80 to 100)
+    const ground = (x, z) => (x >= 100 && x <= 200 && z >= 100 && z <= 200 ? 4.8 : x >= 80 && x < 100 && z >= 100 && z <= 200 ? 6 : 30);
+    const world = { size: 2048, areas: [{ id: 'l', polygon: [[100, 100, 1], [200, 100, 1], [200, 200, 1], [100, 200, 1]], heights: [[150, 150, 0]], edge: 0, water: { height: 5 } }], lines: [] };
+    const { mesh } = buildWater(world, ground);
+    const size = 128; // 2 m texels: covers 0..254 m
+    const shore = buildShoreMap(mesh, ground, size);
+    const at = (x, z) => shore[Math.round(z / 2) * size + Math.round(x / 2)];
+    expect(at(150, 150)).toBe(255); // shallow water
+    expect(at(96, 150)).toBeGreaterThan(200); // beach right next to the water
+    expect(at(84, 150)).toBeLessThan(at(96, 150)); // fading away from it
+    expect(at(150, 96)).toBe(0); // 25 m high bank above the water: no reeds up there
+    expect(at(20, 20)).toBe(0); // far away
+  });
+});

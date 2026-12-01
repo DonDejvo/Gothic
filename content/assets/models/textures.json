@@ -6,7 +6,7 @@
   "layers": [
     {
       "id": "bark_pine",
-      "color": "#5e4a3c",
+      "color": "#45372d",
       "albedo": "textures/bark_pine.albedo.png",
       "normal": "textures/bark_pine.normal.png"
     },
@@ -24,13 +24,13 @@
     },
     {
       "id": "bark_broadleaf",
-      "color": "#5e5448",
+      "color": "#443d34",
       "albedo": "textures/bark_broadleaf.albedo.png",
       "normal": "textures/bark_broadleaf.normal.png"
     },
     {
       "id": "card_leaves",
-      "color": "#3e5a26",
+      "color": "#2c4220",
       "albedo": "textures/card_leaves.albedo.png",
       "normal": "textures/card_leaves.normal.png"
     },
@@ -42,13 +42,13 @@
     },
     {
       "id": "card_leaves_birch",
-      "color": "#5a7a30",
+      "color": "#465f28",
       "albedo": "textures/card_leaves_birch.albedo.png",
       "normal": "textures/card_leaves_birch.normal.png"
     },
     {
       "id": "bark_dead",
-      "color": "#8a8478",
+      "color": "#5c574e",
       "albedo": "textures/bark_dead.albedo.png",
       "normal": "textures/bark_dead.normal.png"
     },
@@ -78,15 +78,51 @@
     },
     {
       "id": "card_fern",
-      "color": "#3e6428",
+      "color": "#27361b",
       "albedo": "textures/card_fern.albedo.png",
       "normal": "textures/card_fern.normal.png"
     },
     {
       "id": "card_reeds",
-      "color": "#6a7a3a",
+      "color": "#3b4424",
       "albedo": "textures/card_reeds.albedo.png",
       "normal": "textures/card_reeds.normal.png"
+    },
+    {
+      "id": "mushroom_cap_yellow",
+      "color": "#cdbd7c",
+      "albedo": "textures/mushroom_cap_yellow.albedo.png",
+      "normal": "textures/mushroom_cap_yellow.normal.png"
+    },
+    {
+      "id": "mushroom_stem",
+      "color": "#b0a68e",
+      "albedo": "textures/mushroom_stem.albedo.png",
+      "normal": "textures/mushroom_stem.normal.png"
+    },
+    {
+      "id": "mushroom_cap_red",
+      "color": "#6e2016",
+      "albedo": "textures/mushroom_cap_red.albedo.png",
+      "normal": "textures/mushroom_cap_red.normal.png"
+    },
+    {
+      "id": "mushroom_cap_poison",
+      "color": "#b8c29a",
+      "albedo": "textures/mushroom_cap_poison.albedo.png",
+      "normal": "textures/mushroom_cap_poison.normal.png"
+    },
+    {
+      "id": "mushroom_cap_pale",
+      "color": "#a09882",
+      "albedo": "textures/mushroom_cap_pale.albedo.png",
+      "normal": "textures/mushroom_cap_pale.normal.png"
+    },
+    {
+      "id": "bark_root",
+      "color": "#2a2018",
+      "albedo": "textures/bark_root.albedo.png",
+      "normal": "textures/bark_root.normal.png"
     }
   ]
 }

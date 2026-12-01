@@ -2,13 +2,14 @@
 // forest floor, with the game's sky and sun. Orbit: drag = turn, wheel = zoom.
 
 import { FrameUniforms } from '@engine/render/frame.js';
-import { ObjectPass, SHADINGS } from '@engine/render/objectPass.js';
+import { CLUSTER_TRIANGLES, MODEL_FLOATS, ObjectPass, SHADINGS, buildMeshPool, writeModel } from '@engine/render/objectPass.js';
 import { SkyPass } from '@engine/render/skyPass.js';
 import { DEPTH_FORMAT } from '@engine/render/terrainPass.js';
 import { Camera } from '@engine/camera/camera.js';
 import { MeshBuilder } from '@gen/models/meshBuilder.js';
 import { IMPOSTOR_HEIGHT, IMPOSTOR_WIDTH } from '@gen/models/impostor.js';
 import { generateMipmaps, mipCount } from '@engine/gpu/mipmaps.js';
+import { createShaderModule } from '@engine/gpu/shaders.js';
 
 const SLOT = 256;
 const MAX_ITEMS = 9; // ground + up to 8 variants side by side
@@ -30,29 +31,35 @@ export class ModelPreview {
     this.camera = new Camera();
     this.camera.near = 0.05;
     this.orbit = { yaw: 0.6, pitch: 0.25, distance: 25, target: [0, 6, 0] };
-    this.items = []; // { vertex, index, count, format, shading, slot }
+    // Drawn like the game: item 0 = the ground, items 1.. = the shown variants. All their meshes in one shared
+    // buffer (buildMeshPool), one draw per shading variant over their clusters, one draw for the impostors.
+    this.ground = null; // { mesh, shading }
+    this.items = []; // { mesh, shading, sphere, impostorSphere }
     this.showImpostors = false;
-    this.impostorCount = 0;
-    // per item: bounding sphere + impostor layer (the impostor shader reads these)
-    this.models = device.createBuffer({ size: MAX_ITEMS * 48, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-    this.depth = null;
-
-    // per item: instance (position, yaw, scale, model 0) + visible list [item] + list start
+    this.pool = null;
+    this.lists = null; // per shading variant: { start, count } in `visible`; impostors: { start, count }
+    this.models = device.createBuffer({ size: MAX_ITEMS * MODEL_FLOATS * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
     this.instances = device.createBuffer({ size: MAX_ITEMS * 32, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-    this.visible = device.createBuffer({ size: MAX_ITEMS * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-    device.queue.writeBuffer(this.visible, 0, Uint32Array.from({ length: MAX_ITEMS }, (_, i) => i));
-    this.listInfo = device.createBuffer({ size: MAX_ITEMS * SLOT, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    const slots = new Uint32Array((MAX_ITEMS * SLOT) / 4);
-    for (let i = 0; i < MAX_ITEMS; i++) slots[(i * SLOT) / 4] = 0; // base 0: instance i -> visible[i] via the instance index below
-    device.queue.writeBuffer(this.listInfo, 0, slots);
-    this.drawGroup = device.createBindGroup({
-      layout: this.objects.drawLayout,
-      entries: [
-        { binding: 0, resource: { buffer: this.instances } },
-        { binding: 1, resource: { buffer: this.visible } },
-        { binding: 2, resource: { buffer: this.listInfo, size: 16 } },
-        { binding: 3, resource: { buffer: this.models } },
-      ],
+    this.listInfo = device.createBuffer({ size: 4 * SLOT, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.visible = null;
+    this.drawGroup = null;
+    this.depth = null;
+    // collider wireframe (gen/models/collider.js colliderLines), drawn on top
+    this.lineVertex = null;
+    this.lineCount = 0;
+    this.showCollider = true;
+    const lineModule = createShaderModule(device, 'debugLines.wgsl');
+    this.lineLayout = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } }] });
+    this.lineColor = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    device.queue.writeBuffer(this.lineColor, 0, new Float32Array([1, 0.55, 0.1, 1]));
+    this.lineGroup = device.createBindGroup({ layout: this.lineLayout, entries: [{ binding: 0, resource: { buffer: this.lineColor } }] });
+    this.linePipeline = device.createRenderPipeline({
+      label: 'collider lines',
+      layout: device.createPipelineLayout({ bindGroupLayouts: [this.frame.layout, this.lineLayout] }),
+      vertex: { module: lineModule, entryPoint: 'vs', buffers: [{ arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] }] },
+      fragment: { module: lineModule, entryPoint: 'fs', targets: [{ format: this.format }] },
+      primitive: { topology: 'line-list' },
+      depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: false, depthCompare: 'always' },
     });
 
     this.drag = null;
@@ -81,7 +88,8 @@ export class ModelPreview {
   setTextures(surface, groundLayer) {
     this.objects.setTextures(surface);
     this.groundLayer = groundLayer;
-    this.ground = this.upload(groundMesh(groundLayer, 40), 'opaque');
+    this.ground = { mesh: groundMesh(groundLayer, 40), shading: 'opaque' };
+    this.rebuild();
   }
 
   /**
@@ -90,29 +98,90 @@ export class ModelPreview {
    */
   setModels(list, spacing) {
     this.showImpostors = false;
-    for (const it of this.items) {
-      it.vertex.destroy();
-      it.index.destroy();
-    }
-    this.items = list.slice(0, MAX_ITEMS - 1).map((m) => this.upload(m.mesh, m.shading));
+    this.items = list.slice(0, MAX_ITEMS - 1);
     const data = new ArrayBuffer(MAX_ITEMS * 32);
     const f = new Float32Array(data);
     const u = new Uint32Array(data);
     f[4] = 1; // ground: item 0, scale 1
-    // models (objects.wgsl Model, 48 bytes): all variants use the group's impostor (layer 0, the first variant's sphere)
-    const models = new Float32Array(MAX_ITEMS * 12);
-    list.slice(0, MAX_ITEMS - 1).forEach((m, i) => {
-      const x = (i - (list.length - 1) / 2) * spacing;
+    this.items.forEach((m, i) => {
+      const x = (i - (this.items.length - 1) / 2) * spacing;
       f.set([x, 0, 0, 0, 1], (i + 1) * 8);
       u[(i + 1) * 8 + 5] = i + 1; // model = item
-      if (m.sphere) models.set([...m.sphere, ...(m.impostorSphere ?? m.sphere), 1e9, 0], (i + 1) * 12);
     });
     this.device.queue.writeBuffer(this.instances, 0, data);
-    this.device.queue.writeBuffer(this.models, 0, models);
+    this.rebuild();
   }
 
   /**
-   * Show impostors instead of the meshes: the group's atlas (raw RGBA), used by every shown variant.
+   * Collider wireframes of the shown items (same x offsets as setModels).
+   * @param {number[][]} lines  per item: line segments in model space (colliderLines)
+   * @param {number} spacing
+   */
+  setColliders(lines, spacing) {
+    const all = [];
+    lines.slice(0, MAX_ITEMS - 1).forEach((segs, i) => {
+      const x = (i - (Math.min(lines.length, MAX_ITEMS - 1) - 1) / 2) * spacing;
+      for (let k = 0; k < segs.length; k += 3) all.push(segs[k] + x, segs[k + 1], segs[k + 2]);
+    });
+    this.lineVertex?.destroy();
+    this.lineVertex = null;
+    this.lineCount = all.length / 3;
+    if (!all.length) return;
+    this.lineVertex = this.device.createBuffer({ size: all.length * 4, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+    this.device.queue.writeBuffer(this.lineVertex, 0, new Float32Array(all));
+  }
+
+  /** Shared mesh buffers, model records and draw lists for the ground + the shown items. */
+  rebuild() {
+    if (!this.ground) return;
+    const { device } = this;
+    const all = [this.ground, ...this.items];
+    this.pool?.vertices.destroy();
+    this.pool?.indices.destroy();
+    this.pool = buildMeshPool(device, all.map((m) => m.mesh));
+    // models (objects.wgsl Model): variant i uses impostor layer i (its own pictures)
+    const mdata = new ArrayBuffer(MAX_ITEMS * MODEL_FLOATS * 4);
+    const mf = new Float32Array(mdata);
+    const mu = new Uint32Array(mdata);
+    all.forEach((m, i) => {
+      const sphere = m.sphere ?? [0, 0, 0, 1];
+      writeModel(mf, mu, i, { sphere, impostorSphere: m.impostorSphere ?? sphere, impostorFrom: Infinity, impostorLayer: Math.max(0, i - 1), range: this.pool.ranges[i], shading: m.shading });
+    });
+    device.queue.writeBuffer(this.models, 0, mdata);
+    // lists: per shading variant every cluster of every item with it ((item << 12) | cluster), then the impostors
+    const entries = [];
+    this.lists = SHADINGS.map((name) => {
+      const start = entries.length;
+      all.forEach((m, i) => {
+        if ((m.shading ?? 'opaque') !== name) return;
+        for (let c = 0; c < this.pool.ranges[i].clusterCount; c++) entries.push((i << 12) | c);
+      });
+      return { start, count: entries.length - start };
+    });
+    const impostors = { start: entries.length, count: this.items.length };
+    for (let i = 1; i <= this.items.length; i++) entries.push(i);
+    this.lists.push(impostors);
+    this.visible?.destroy();
+    this.visible = device.createBuffer({ size: Math.max(16, entries.length * 4), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    device.queue.writeBuffer(this.visible, 0, Uint32Array.from(entries));
+    const slots = new Uint32Array(SLOT); // 4 slots of 256 bytes
+    this.lists.forEach((l, k) => (slots[(k * SLOT) / 4] = l.start));
+    device.queue.writeBuffer(this.listInfo, 0, slots);
+    this.drawGroup = device.createBindGroup({
+      layout: this.objects.drawLayout,
+      entries: [
+        { binding: 0, resource: { buffer: this.instances } },
+        { binding: 1, resource: { buffer: this.visible } },
+        { binding: 2, resource: { buffer: this.listInfo, size: 16 } },
+        { binding: 3, resource: { buffer: this.models } },
+        { binding: 4, resource: { buffer: this.pool.vertices } },
+        { binding: 5, resource: { buffer: this.pool.indices } },
+      ],
+    });
+  }
+
+  /**
+   * Show impostors instead of the meshes: one atlas (raw RGBA) per shown variant, in order.
    * @param {{ color: Uint8Array, normal: Uint8Array }[]} atlases
    */
   setImpostors(atlases) {
@@ -146,18 +215,6 @@ export class ModelPreview {
     this.orbit.distance = Math.max(2, Math.max(h, w) * 1.05);
   }
 
-  upload(mesh, shading) {
-    const { device } = this;
-    const vertex = device.createBuffer({ size: Math.max(16, mesh.vertexData.byteLength), usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
-    device.queue.writeBuffer(vertex, 0, mesh.vertexData);
-    const bytes = Math.max(4, Math.ceil(mesh.indices.byteLength / 4) * 4);
-    const index = device.createBuffer({ size: bytes, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
-    const padded = new Uint8Array(bytes);
-    padded.set(new Uint8Array(mesh.indices.buffer, mesh.indices.byteOffset, mesh.indices.byteLength));
-    device.queue.writeBuffer(index, 0, padded);
-    return { vertex, index, count: mesh.indices.length, format: mesh.indices instanceof Uint16Array ? 'uint16' : 'uint32', shading: Math.max(0, SHADINGS.indexOf(shading)) };
-  }
-
   render(time) {
     const c = this.canvas;
     const w = Math.max(1, Math.round(c.clientWidth * devicePixelRatio));
@@ -187,30 +244,32 @@ export class ModelPreview {
       depthStencilAttachment: { view: this.depth.createView(), depthLoadOp: 'clear', depthClearValue: 0, depthStoreOp: 'discard' },
     });
     pass.setBindGroup(0, this.frame.bindGroup);
-    if (this.objects.textureGroup) {
+    if (this.objects.textureGroup && this.drawGroup && this.lists) {
       pass.setBindGroup(2, this.objects.textureGroup);
-      const all = [this.ground, ...(this.showImpostors ? [] : this.items)].filter(Boolean);
       for (let s = 0; s < SHADINGS.length; s++) {
-        all.forEach((it) => {
-          if (it.shading !== s) return;
-          const item = it === this.ground ? 0 : this.items.indexOf(it) + 1;
-          pass.setPipeline(this.objects.pipelines[s]);
-          pass.setBindGroup(1, this.drawGroup, [0]);
-          pass.setVertexBuffer(0, it.vertex);
-          pass.setIndexBuffer(it.index, it.format);
-          pass.drawIndexed(it.count, 1, 0, 0, item); // first instance = item -> visible[item] = item
-        });
+        // with impostors shown, only the ground (item 0) is drawn as a mesh: its clusters come first in its list
+        const count = this.showImpostors ? (this.ground.shading === SHADINGS[s] ? this.pool.ranges[0].clusterCount : 0) : this.lists[s].count;
+        if (!count) continue;
+        pass.setPipeline(this.objects.pipelines[s]);
+        pass.setBindGroup(1, this.drawGroup, [s * SLOT]);
+        pass.draw(CLUSTER_TRIANGLES * 3, count); // 192 vertices per cluster, like the game
       }
-      if (this.showImpostors && this.objects.impostorGroup) {
-        // the game's impostor pipeline: one quad per item, no vertex buffer
+      if (this.showImpostors && this.objects.impostorGroup && this.items.length) {
+        // the game's impostor pipeline: 2 quads (12 indices) per item, no vertex buffer
         pass.setPipeline(this.objects.pipelines[SHADINGS.length]);
-        pass.setBindGroup(1, this.drawGroup, [0]);
+        pass.setBindGroup(1, this.drawGroup, [SHADINGS.length * SLOT]);
         pass.setBindGroup(2, this.objects.impostorGroup);
         pass.setIndexBuffer(this.objects.quadIndex, 'uint16');
-        this.items.forEach((_, i) => pass.drawIndexed(6, 1, 0, 0, i + 1));
+        pass.drawIndexed(12, this.items.length);
       }
     }
     this.sky.draw(pass);
+    if (this.showCollider && this.lineVertex) {
+      pass.setPipeline(this.linePipeline);
+      pass.setBindGroup(1, this.lineGroup);
+      pass.setVertexBuffer(0, this.lineVertex);
+      pass.draw(this.lineCount);
+    }
     pass.end();
     this.device.queue.submit([encoder.finish()]);
   }

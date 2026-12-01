@@ -44,6 +44,7 @@ export function buildWood(p, layerOf) {
     }
     tube(b, path, radii, sides, opts(p.radius));
     cap(b, path[4], [0, 1, 0], radii[4], sides, cut, 1);
+    b.colliderHint = [{ type: 'capsule', a: [0, Math.min(p.radius, h / 2), 0], b: [0, Math.max(h - p.radius * 0.7, Math.min(p.radius, h / 2)), 0], r: p.radius * 1.05 }];
     // roots: short curved tubes going out and down
     const roots = p.roots;
     for (let k = 0; k < roots; k++) {
@@ -66,6 +67,8 @@ export function buildWood(p, layerOf) {
       radii.push(p.radius * (1 - 0.25 * t));
     }
     tube(b, path, radii, sides, opts(p.radius));
+    b.colliderHint = [];
+    for (let i = 0; i < segs; i += 2) b.colliderHint.push({ type: 'capsule', a: path[i], b: path[i + 2], r: radii[i + 1] });
     cap(b, path[0], norm(vec.sub(path[0], path[1])), radii[0], sides, cut, 0.9);
     cap(b, path[segs], norm(vec.sub(path[segs], path[segs - 1])), radii[segs], sides, cut, 0.9);
     // broken branch stubs sticking out

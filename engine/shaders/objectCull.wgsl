@@ -7,9 +7,15 @@
 //    for a tall tree that reaches meters below the ground, into caves under it.
 //    Pick the Hi-Z level where the rectangle covers at most 2 x 2 texels; if the object's nearest depth
 //    is farther than the farthest depth stored there, something (terrain) is in front of all of it.
-// 2. Visible: closer than the model's impostor distance -> append to the model's mesh list (one draw per
-//    model); farther -> append to the ONE impostor list shared by all models (one draw for all impostors).
-//    Each append also counts the object in that draw's indirect arguments. The CPU never reads these counts (except the debug overlay, now and then).
+// 2. Visible: closer than the model's impostor distance -> its mesh: ALL its clusters go into the list of its
+//    shading variant (3 lists = 3 draws for all models). One atomic add reserves room for all clusters at once,
+//    then the thread writes (object << 12) | cluster for each. Farther -> the ONE impostor list (one entry per
+//    object, one draw for all impostors). The atomic adds are the instance counts of the indirect draws.
+//    The CPU never reads these counts (except the debug overlay, now and then).
+//
+// args: 5 u32 per draw: 0..2 = mesh draws (drawIndirect: vertex count 192, instance count = clusters, 0, 0),
+//       3 = impostors (drawIndexedIndirect: 12 indices, instance count = objects, 0, 0, 0),
+//       4 = statistics: objects drawn as meshes (not a draw).
 
 struct CullParams {
   candidateCount: u32,
@@ -18,14 +24,17 @@ struct CullParams {
   lodScale: f32,      // multiplies the LOD distances (debug)
   screen: vec2f,      // render size in pixels
   impostorBase: u32,  // start of the one shared impostor list in `visible`
-  impostorDraw: u32,  // its draw in `args` (after one mesh draw per model)
+  impostorDraw: u32,  // its draw in `args` (3, after the 3 mesh draws)
+  listBase: vec4<u32>, // start of each shading variant's cluster list in `visible`
 }
+
+const STATS_SLOT = 4u;
 
 @group(1) @binding(0) var<storage, read> instances: array<Instance>;
 @group(1) @binding(1) var<storage, read> models: array<Model>;
 @group(1) @binding(2) var<storage, read> candidates: array<u32>;
 @group(1) @binding(3) var<storage, read_write> visible: array<u32>;
-@group(1) @binding(4) var<storage, read_write> args: array<atomic<u32>>; // 5 u32 per (model, LOD) draw
+@group(1) @binding(4) var<storage, read_write> args: array<atomic<u32>>; // 5 u32 per draw, see above
 @group(1) @binding(5) var hiz: texture_2d<f32>;
 @group(1) @binding(6) var<uniform> prm: CullParams;
 @group(1) @binding(7) var<storage, read_write> result: array<u32>; // per candidate: 1 mesh, 2 impostor, 3 hidden (debug boxes)
@@ -94,8 +103,12 @@ fn cull(@builtin(global_invocation_id) gid: vec3u) {
   let d = distance(frame.camPos.xyz, c) / prm.lodScale;
   if (d < m.lodDistances.x) {
     result[i] = 1u;
-    let slot = atomicAdd(&args[inst.model * 5u + 1u], 1u);
-    visible[m.base + slot] = index;
+    let slot = atomicAdd(&args[m.shading * 5u + 1u], m.clusterCount);
+    let start = prm.listBase[m.shading] + slot;
+    for (var c = 0u; c < m.clusterCount; c++) {
+      visible[start + c] = (index << CLUSTER_BITS) | c;
+    }
+    atomicAdd(&args[STATS_SLOT * 5u], 1u);
   } else {
     result[i] = 2u;
     let slot = atomicAdd(&args[prm.impostorDraw * 5u + 1u], 1u);

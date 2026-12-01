@@ -36,6 +36,20 @@ fn fs(input: VsOut) -> @location(0) vec4f {
     color = frame.skyHorizon.rgb * 0.9;
   }
   let s = max(dot(dir, frame.sunDir.xyz), 0.0);
-  color += frame.sunColor.rgb * (pow(s, 800.0) * 6.0 + pow(s, 12.0) * 0.12);
+  // the sun (by night the moon: frame.sunDir/sunColor are the moon then): a disc + glow; the moon's disc is
+  // bigger and pale, as it is so much dimmer than the sun
+  let night = frame.fog.w;
+  let disc = mix(pow(s, 800.0) * 6.0, smoothstep(0.9993, 0.9996, s) * 12.0, night);
+  color += frame.sunColor.rgb * (disc + pow(s, 12.0) * 0.12);
+  // stars: random points on a fixed grid of directions, twinkling, only above the horizon and only at night
+  if (night > 0.0 && dir.y > 0.0) {
+    let g = dir * 220.0;
+    let cell = floor(g);
+    let h = fract(sin(dot(cell, vec3f(12.9898, 78.233, 37.719))) * 43758.5453);
+    let center = cell + 0.5 + (vec3f(fract(h * 7.1), fract(h * 13.7), fract(h * 3.3)) - 0.5) * 0.6;
+    let d = length(g - center);
+    let star = step(0.985, h) * smoothstep(0.18, 0.0, d) * (0.6 + 0.4 * sin(frame.camPos.w * 3.0 + h * 50.0));
+    color += vec3f(0.9, 0.92, 1.0) * star * night * smoothstep(0.0, 0.15, dir.y) * 1.5;
+  }
   return vec4f(toDisplay(color), 1.0);
 }

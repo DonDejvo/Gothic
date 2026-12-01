@@ -31,8 +31,9 @@
 
 import { Semantic } from '../../engine/io/mesh.js';
 import { distanceToSegment, pointInPolygon } from '../../engine/math/polygon.js';
+import { curvedWorld } from '../recipes/curved.js';
 
-export const WATER_GENERATOR = 'water@4'; // 4: triangles sorted by height, 3: falls fit the gorge (narrowed to the rock, pushed off the face) // 2: never below the bed, foam fades in/out, fall in params.w, stretch in v
+export const WATER_GENERATOR = 'water@5'; // 5: curved outlines and rivers, 4: triangles sorted by height, 3: falls fit the gorge (narrowed to the rock, pushed off the face) // 2: never below the bed, foam fades in/out, fall in params.w, stretch in v
 export const WATER_STRIDE = 28;
 /** lake grid cell size, meters */
 export const LAKE_CELL = 4;
@@ -296,7 +297,8 @@ function buildRiver(out, line, groundAt) {
  * @returns {{ mesh: import('../../engine/io/mesh.js').MeshData | null, lakes: number, rivers: number, triangles: number }}
  *   mesh null = no water in the world
  */
-export function buildWater(world, groundAt) {
+export function buildWater(recipeWorld, groundAt) {
+  const world = curvedWorld(recipeWorld); // areas and lines as their smooth curves
   const out = new Builder();
   const size = world.size ?? 2048;
   let lakes = 0;

@@ -2,7 +2,7 @@
   "format": "gothic-caves",
   "version": 1,
   "layers": {
-    "slope": 15,
+    "slope": 13,
     "slopeFrom": 38,
     "slopeTo": 50
   },
