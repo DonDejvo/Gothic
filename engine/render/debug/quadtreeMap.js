@@ -32,7 +32,7 @@ export class QuadtreeMap {
       const x = squares[i * 4] * s;
       const z = squares[i * 4 + 1] * s;
       const size = squares[i * 4 + 2] * s;
-      const level = squares[i * 4 + 3];
+      const level = squares[i * 4 + 3] % 8; // low 3 bits: level (the rest = coarser neighbors)
       ctx.fillStyle = `hsl(${(level / 7) * 300}, 60%, 40%)`;
       ctx.fillRect(x, z, size, size);
       ctx.strokeStyle = '#000';

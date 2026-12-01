@@ -11,7 +11,16 @@ export const LINE_STRIDE = 16;
 export const TYPE_STRIDE = 8;
 export const LIMITS = { areas: 128, types: 16, textures: 32 };
 
-export const TERRAIN_GENERATOR = 'terrain@4'; // 2: writes world/layers.json, 3: softer texture hand-over, 4: no hole byte (holes come from caves.json)
+export const TERRAIN_GENERATOR = 'terrain@5'; // 2: writes world/layers.json, 3: softer texture hand-over, 4: no hole byte (holes come from caves.json), 5: layers.json lists terrain textures only
+
+/**
+ * Textures the terrain uses (splat layers): every textures.json entry without a `use` (or "terrain").
+ * Object textures (`use: "object"`) and water (`use: "water"`) are loaded by their own passes.
+ * Splat layer index = index in THIS list.
+ */
+export function terrainTextureList(textures) {
+  return textures.textures.filter((t) => (t.use ?? 'terrain') === 'terrain');
+}
 
 /** One texture repeat covers this many meters of terrain. */
 export const TILE_METERS = 4;
@@ -29,7 +38,7 @@ export function terrainLayers(textures, terrainTypes) {
     version: 1,
     size: textures.size,
     tileMeters: TILE_METERS,
-    layers: textures.textures.map((t) => ({
+    layers: terrainTextureList(textures).map((t) => ({
       id: t.id,
       color: colorOf.get(t.id) ?? t.params?.baseColor ?? '#808080',
       albedo: `textures/${t.id}.albedo.png`,
@@ -46,7 +55,7 @@ export function terrainRecipeInput(world, terrainTypes, textures) {
     areas: world.areas,
     lines: world.lines,
     types: terrainTypes,
-    textureOrder: textures.textures.map((t) => t.id), // splat stores indices into this list
+    textureOrder: terrainTextureList(textures).map((t) => t.id), // splat stores indices into this list
   };
 }
 
@@ -59,10 +68,11 @@ export function prepareTerrain(world, terrainTypes, textures) {
   const types = terrainTypes.types;
   if (world.areas.length > LIMITS.areas) throw new Error(`too many areas (max ${LIMITS.areas})`);
   if (types.length > LIMITS.types) throw new Error(`too many terrain types (max ${LIMITS.types})`);
-  if (textures.textures.length > LIMITS.textures) throw new Error(`too many textures (max ${LIMITS.textures})`);
+  const terrainTextures = terrainTextureList(textures);
+  if (terrainTextures.length > LIMITS.textures) throw new Error(`too many terrain textures (max ${LIMITS.textures})`);
 
   const typeIndex = new Map(types.map((t, i) => [t.id, i]));
-  const texIndex = new Map(textures.textures.map((t, i) => [t.id, i]));
+  const texIndex = new Map(terrainTextures.map((t, i) => [t.id, i]));
   const typeOf = (id, at) => {
     const i = typeIndex.get(id);
     if (i === undefined) throw new Error(`${at}: unknown terrain type "${id}"`);
@@ -167,7 +177,7 @@ export function prepareTerrain(world, terrainTypes, textures) {
     slopeTexture,
     slopeFrom: terrainTypes.slope.fromDeg,
     slopeTo: terrainTypes.slope.toDeg,
-    textureCount: textures.textures.length,
+    textureCount: terrainTextures.length,
     seed: world.seed,
   };
 }

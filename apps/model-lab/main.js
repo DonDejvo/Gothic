@@ -15,6 +15,8 @@ import { inline } from '@gen/recipes/format.js';
 import { h } from '@ui/dom.js';
 import { loadJson, loadJsonOr, saveFile } from '@ui/files.js';
 import { ModelPreview } from './preview.js';
+import { bindSaveShortcut } from '@ui/shortcuts.js';
+import { selectAllRow } from '@ui/selectAll.js';
 
 const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 const GROUND_TEXTURE = 'forest_needles';
@@ -119,7 +121,16 @@ function entryStatus(entry) {
 
 function renderList() {
   const list = $('list');
-  const rows = [];
+  const total = state.recipe.models.length;
+  const all = selectAllRow((on) => ((state.selected = new Set(on ? state.recipe.models.map((m) => m.id) : [])), renderList()));
+  const sync = () => {
+    all.update(state.selected.size, total);
+    const btn = /** @type {HTMLButtonElement} */ ($('export'));
+    btn.textContent = `Export Selected (${state.selected.size})`;
+    btn.disabled = state.selected.size === 0;
+  };
+  sync();
+  const rows = [all.el];
   let group = '';
   for (const entry of state.recipe.models) {
     if (entry.generator !== group) {
@@ -131,7 +142,11 @@ function renderList() {
       type: 'checkbox',
       checked: state.selected.has(entry.id),
       onclick: (e) => e.stopPropagation(),
-      onchange: (e) => (e.target.checked ? state.selected.add(entry.id) : state.selected.delete(entry.id)),
+      onchange: (e) => {
+        if (e.target.checked) state.selected.add(entry.id);
+        else state.selected.delete(entry.id);
+        sync();
+      },
     });
     const missingTex = modelTextures(entry).filter((t) => textureStatus(t) !== 'ok');
     rows.push(
@@ -140,13 +155,15 @@ function renderList() {
         { class: `row model${entry.id === state.current ? ' current' : ''}`, onclick: () => select(entry.id) },
         box,
         h('div', null, h('div', { class: 'name' }, `${entry.id} ×${entry.variants ?? 1}`), missingTex.length ? h('div', { class: 'dim' }, `needs ${missingTex.join(', ')}`) : null),
-        h('span', { class: `badge ${st === 'ok' ? 'ok' : st === 'stale' ? 'stale' : 'missing'}` }, { ok: 'exported', stale: 'stale', missing: 'not exported' }[st]),
+        h('span', { class: `badge ${st === 'ok' ? 'ok' : st === 'stale' ? 'stale' : 'missing'}` }, { ok: 'Up to date', stale: 'Outdated', missing: 'Not exported' }[st]),
       ),
     );
   }
   list.replaceChildren(...rows);
   const n = texturesToGenerate().length;
-  $('textures').textContent = n ? `Generate textures (${n})` : 'Textures ok';
+  $('textures').textContent = n ? `Export Missing Textures (${n})` : 'Export Missing Textures';
+  /** @type {HTMLButtonElement} */ ($('textures')).disabled = n === 0;
+  $('textures').title = n ? 'Export the textures these models use that are missing or outdated (same generators as the texture lab)' : 'All textures these models use are exported and up to date';
   $('textures').classList.toggle('primary', n > 0);
 }
 
@@ -190,11 +207,11 @@ async function rebuildPreview(reframe = false) {
   const n = variants.length;
   vbar.replaceChildren(
     ...variants.map((v, i) => h('button', { class: state.variant === i ? 'active' : '', title: v.id, onclick: () => ((state.variant = i), rebuildPreview(true), renderAll()) }, String(i + 1))),
-    n > 1 ? h('button', { class: state.variant < 0 ? 'active' : '', onclick: () => ((state.variant = -1), rebuildPreview(true), renderAll()) }, 'all') : null,
+    n > 1 ? h('button', { class: state.variant < 0 ? 'active' : '', onclick: () => ((state.variant = -1), rebuildPreview(true), renderAll()) }, 'All') : null,
   );
   $('lods').replaceChildren(
     ...[false, true].map((imp) =>
-      h('button', { class: state.impostor === imp ? 'active' : '', title: imp ? 'bake the group impostor now (side + top picture of the first variant) and show it like the game does far away; orbit to see the views blend' : 'the full mesh', onclick: () => ((state.impostor = imp), rebuildPreview(), renderAll()) }, imp ? 'impostor' : 'mesh'),
+      h('button', { class: state.impostor === imp ? 'active' : '', title: imp ? 'bake the group impostor now (side + top picture of the first variant) and show it like the game does far away; orbit to see the views blend' : 'the full mesh', onclick: () => ((state.impostor = imp), rebuildPreview(), renderAll()) }, imp ? 'Impostor' : 'Mesh'),
     ),
   );
 }
@@ -220,7 +237,7 @@ function renderParams() {
     field('variants', numberControl({ min: 1, max: 8, step: 1 }, entry.variants ?? 1, (v) => ((entry.variants = Math.round(v)), changed())), 'each variant uses seed + 1'),
     field('impostor from (m)', numberControl({ min: 10, max: 1000, step: 5 }, entry.impostorFrom ?? 120, (v) => ((entry.impostorFrom = v), changed())), 'closer: the full mesh; farther: the baked impostor'),
     ...fields,
-    h('ul', { class: 'tex-list' }, ...modelTextures(entry).map((t) => h('li', null, h('span', null, t), h('span', { class: `badge ${textureStatus(t) === 'ok' ? 'ok' : 'missing'}` }, textureStatus(t))))),
+    h('ul', { class: 'tex-list' }, ...modelTextures(entry).map((t) => h('li', null, h('span', null, t), h('span', { class: `badge ${textureStatus(t) === 'ok' ? 'ok' : textureStatus(t) === 'stale' ? 'stale' : 'missing'}` }, { ok: 'Up to date', stale: 'Outdated', missing: 'Not exported' }[textureStatus(t)] ?? textureStatus(t))))),
     errors.length || warnings.length ? h('div', { class: 'messages' }, [...errors, ...warnings].join('\n')) : null,
   );
 }
@@ -272,9 +289,7 @@ function changed() {
 // ---------------------------------------------------------------- bar
 
 function setupBar() {
-  $('sel-all').onclick = () => ((state.selected = new Set(state.recipe.models.map((m) => m.id))), renderList());
-  $('sel-none').onclick = () => ((state.selected = new Set()), renderList());
-  $('sel-stale').onclick = () => ((state.selected = new Set(state.recipe.models.filter((m) => entryStatus(m) !== 'ok').map((m) => m.id))), renderList());
+  bindSaveShortcut($('save'));
   $('save').onclick = () => run(saveRecipe);
   $('textures').onclick = () => run(generateTextures);
   $('export').onclick = () => run(exportSelected);
@@ -310,9 +325,9 @@ async function saveRecipe() {
 
 async function exportSelected() {
   const entries = state.recipe.models.filter((m) => state.selected.has(m.id));
-  if (!entries.length) return setStatus('Select models to export first (checkboxes, or "stale").');
+  if (!entries.length) return setStatus('Select models to export first (checkboxes, or Select all).');
   const missing = [...new Set(entries.flatMap((e) => modelTextures(e)))].filter((t) => textureStatus(t) !== 'ok');
-  if (missing.length) setStatus(`Note: textures ${missing.join(', ')} are not generated yet (the game shows their color). Use "Generate textures".`);
+  if (missing.length) setStatus(`Note: textures ${missing.join(', ')} are not generated yet (the game shows their color). Use "Export Missing Textures".`);
   await saveRecipe();
   const manifest = await loadJsonOr('/assets/manifest.json', emptyManifest());
   const ids = entries.flatMap((e) => variantsOf(e).map((v) => v.id));
@@ -321,7 +336,7 @@ async function exportSelected() {
   await saveFile('assets/manifest.json', JSON.stringify(manifest, null, 2) + '\n');
   state.manifest = manifest;
   renderAll();
-  setStatus(`Exported ${ids.length} model variant(s) to content/assets/models/. Build geometry in the world editor to place them.`);
+  setStatus(`Exported ${ids.length} model variant(s) to content/assets/models/. Run Build Geometry in the world editor to place them.`);
 }
 
 // ---------------------------------------------------------------- status
@@ -336,7 +351,7 @@ function renderAll(reframe = false) {
 function updateSaved() {
   const unsaved = recipeHash(state.recipe) !== state.savedHash;
   $('save').classList.toggle('primary', unsaved);
-  $('save').textContent = unsaved ? 'Save recipe *' : 'Save recipe';
+  $('save').textContent = unsaved ? 'Save*' : 'Save';
 }
 
 function setStatus(text, error = false) {

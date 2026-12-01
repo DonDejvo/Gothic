@@ -6,7 +6,7 @@ Decisions (user, 2026-12-01):
   time). Meshes and textures are generated ahead in the model lab; only the placement is at runtime.
   Not in the BVH.
 - **Trees, rocks, logs, bushes**: scatter rules per terrain type (computed by the world editor's
-  "Build geometry", exported as a placement file) + single hand-placed objects in the world editor.
+  "Build Geometry", exported as a placement file) + single hand-placed objects in the world editor.
 - **Tree style**: trunk and branch meshes + leaf/needle cards (alpha-tested quads). Keep card overdraw low.
 - **Order**: 1. culling (BVH + Hi-Z + LOD + indirect draws) tested with placeholder models,
   2. the model lab with the real models, their LODs and impostors.
@@ -83,7 +83,8 @@ Per frame:
    frustum is one contiguous index range) -> written to the GPU.
 2. GPU: terrain + caves (render pass 1; depth kept).
 3. GPU compute: Hi-Z pyramid from that depth (each level keeps the farthest depth of 2 x 2 texels).
-4. GPU compute: one thread per candidate: bounding sphere -> screen rectangle -> pyramid level where it
+4. GPU compute: one thread per candidate: its box (the same tight box the BVH uses, NOT a box around the
+   bounding sphere: that one reaches meters below the ground, into caves) -> screen rectangle -> pyramid level where it
    covers about 2 x 2 texels -> occluded if its nearest depth is farther than the farthest depth there.
    Visible: LOD by distance, atomically append to that (model, LOD) list + bump the indirect draw's
    instance count.

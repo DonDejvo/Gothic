@@ -90,3 +90,16 @@ body {
   background: rgba(0, 0, 0, 0.5);
   color: #aaa;
 }
+
+.debug h4 {
+  margin: 10px 0 2px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  opacity: 0.6;
+}
+.debug small {
+  display: block;
+  margin-left: 20px;
+  opacity: 0.6;
+}

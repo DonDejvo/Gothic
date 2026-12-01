@@ -43,6 +43,8 @@
     { "id": "card_grass_meadow", "group": "cards", "use": "object", "generator": "card", "params": { "seed": 607, "shape": "grass", "baseColor": "#5a7a32", "count": 0.8, "size": 0.5, "spread": 0.9, "bend": 0.5, "dryness": 0.1 } },
     { "id": "card_grass_dry", "group": "cards", "use": "object", "generator": "card", "params": { "seed": 608, "shape": "grass", "baseColor": "#8a8044", "count": 0.7, "size": 0.5, "spread": 0.9, "bend": 0.5, "dryness": 0.5 } },
     { "id": "card_grass_forest", "group": "cards", "use": "object", "generator": "card", "params": { "seed": 609, "shape": "grass", "baseColor": "#3e5a2a", "count": 0.4, "size": 0.45, "spread": 0.9, "bend": 0.4, "dryness": 0.05 } },
-    { "id": "card_flowers", "group": "cards", "use": "object", "generator": "card", "params": { "seed": 610, "shape": "flowers", "baseColor": "#5a7a32", "accentColor": "#c8c0e0", "count": 0.5, "size": 0.45, "spread": 0.9, "bend": 0.4 } }
+    { "id": "card_flowers", "group": "cards", "use": "object", "generator": "card", "params": { "seed": 610, "shape": "flowers", "baseColor": "#5a7a32", "accentColor": "#c8c0e0", "count": 0.5, "size": 0.45, "spread": 0.9, "bend": 0.4 } },
+
+    { "id": "water", "group": "water", "use": "water", "generator": "water", "params": { "seed": 701 } }
   ]
 }

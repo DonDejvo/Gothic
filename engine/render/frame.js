@@ -1,6 +1,6 @@
 // Per-frame uniform buffer (bind group 0 for every pipeline). Layout = engine/shaders/common/frame.wgsl.
 
-const FLOATS = 16 + 10 * 4; // one mat4 + ten vec4
+const FLOATS = 16 + 11 * 4; // one mat4 + eleven vec4
 
 export class FrameUniforms {
   /** @param {GPUDevice} device */
@@ -41,6 +41,10 @@ export class FrameUniforms {
     this.skyZenith = [0.18, 0.32, 0.6];
     this.skyHorizon = [0.62, 0.68, 0.74];
     this.fog = [0.0009, 0.012, 20]; // density per meter, height falloff per meter, base height
+    /** set by WaterPass: water surface height above the camera position, or null (not under water) */
+    this.waterAbove = /** @type {((p: ArrayLike<number>) => number | null) | null} */ (null);
+    /** this frame: surface height of the water the camera is in, or null */
+    this.underwater = /** @type {number | null} */ (null);
   }
 
   /**
@@ -63,6 +67,9 @@ export class FrameUniforms {
     d[52] = debug.showLevels ? 1 : 0;
     d[53] = debug.showGrid ? 1 : 0;
     d[54] = debug.flatColors ? 1 : 0;
+    this.underwater = this.waterAbove?.(camera.position) ?? null;
+    d[56] = this.underwater !== null ? 1 : 0;
+    d[57] = this.underwater ?? 0;
     this.device.queue.writeBuffer(this.buffer, 0, d);
   }
 

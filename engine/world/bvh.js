@@ -74,13 +74,22 @@ export class Bvh {
    * @param {Float32Array} planes  from extractPlanes
    * @param {number} planeCount
    * @param {Uint32Array} out
+   * @param {{ boxes: Float32Array, count: number } | null} [debug]  if given: every node where the walk
+   *   decided something, 8 floats each: min xyz, result, max xyz, 0. Result: 0 = fully inside (whole range
+   *   accepted), 1 = leaf on the edge of the view (objects tested one by one), 2 = outside (rejected).
    * @returns {number} how many slots were written
    */
-  queryFrustum(planes, planeCount, out) {
+  queryFrustum(planes, planeCount, out, debug = null) {
     let n = 0;
     this.stats.visited = 0;
     if (!this.count) return 0;
     const { nodes, words, right, boxes, order, stack } = this;
+    if (debug) debug.count = 0;
+    const record = (o, result) => {
+      if (!debug || (debug.count + 1) * 8 > debug.boxes.length) return;
+      debug.boxes.set([nodes[o], nodes[o + 1], nodes[o + 2], result, nodes[o + 4], nodes[o + 5], nodes[o + 6], 0], debug.count * 8);
+      debug.count++;
+    };
     let sp = 0;
     stack[sp++] = 0;
     stack[sp++] = (1 << planeCount) - 1; // planes still to test
@@ -90,14 +99,19 @@ export class Bvh {
       this.stats.visited++;
       const o = node * 8;
       const mask = mask0 === 0 ? 0 : testBox(planes, planeCount, mask0, nodes[o], nodes[o + 1], nodes[o + 2], nodes[o + 4], nodes[o + 5], nodes[o + 6]);
-      if (mask === OUTSIDE) continue;
+      if (mask === OUTSIDE) {
+        record(o, 2);
+        continue;
+      }
       const first = words[o + 3];
       const count = words[o + 7];
       if (mask === 0) {
+        record(o, 0);
         for (let k = 0; k < count; k++) out[n++] = first + k; // fully inside: the whole range
         continue;
       }
       if (right[node] === 0) {
+        record(o, 1);
         for (let k = first; k < first + count; k++) {
           const b = order[k] * 6;
           if (testBox(planes, planeCount, mask, boxes[b], boxes[b + 1], boxes[b + 2], boxes[b + 3], boxes[b + 4], boxes[b + 5]) !== OUTSIDE) out[n++] = k;

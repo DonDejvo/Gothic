@@ -1,7 +1,8 @@
 // Frame order:
-//   without objects: terrain -> caves -> sky, one render pass;
+//   without objects: terrain -> caves -> sky -> water, one render pass;
 //   with objects:    pass 1 terrain + caves (depth kept) -> Hi-Z pyramid + object cull (compute)
-//                    -> pass 2 objects + sky.
+//                    -> pass 2 objects + sky + water.
+// Water is blended over everything opaque and the sky, so it comes last (debug drawings after it).
 
 import { FrameUniforms } from './frame.js';
 import { DEPTH_FORMAT, TerrainPass } from './terrainPass.js';
@@ -9,6 +10,7 @@ import { CavePass } from './cavePass.js';
 import { SkyPass } from './skyPass.js';
 import { ObjectPass } from './objectPass.js';
 import { HiZ } from './hiz.js';
+import { WaterPass } from './waterPass.js';
 
 export class Renderer {
   /**
@@ -28,7 +30,13 @@ export class Renderer {
     this.caves.setTerrain(this.terrain);
     this.sky = new SkyPass(gpu.device, gpu.format, this.frame);
     this.objects = new ObjectPass(gpu.device, gpu.format, this.frame);
-    this.hiz = new HiZ(gpu.device);
+    this.hiz = new HiZ(gpu.device, gpu.format);
+    this.water = new WaterPass(gpu.device, gpu.format, this.frame);
+    this.water.setTerrain(this.terrain);
+    this.water.groundAt = (x, z) => heightmap.sample(x, z);
+    /** debug: show this Hi-Z level full-screen (-1 = off) */
+    this.showHizLevel = -1;
+    this.near = 0.1;
     /** cave hole patches and baked-light patches: kept when the terrain is swapped */
     this.holes = [];
     this.baked = [];
@@ -44,6 +52,8 @@ export class Renderer {
     this.terrain.setHoles(this.holes);
     this.terrain.setBakedLight(this.baked);
     this.caves.setTerrain(this.terrain);
+    this.water.setTerrain(this.terrain);
+    this.water.groundAt = (x, z) => heightmap.sample(x, z);
   }
 
   /** Cave entrances to cut out of the terrain. */
@@ -105,14 +115,17 @@ export class Renderer {
     this.terrain.draw(pass);
     this.caves.draw(pass, planes, planeCount);
     let objectCalls = 0;
+    let waterCalls = 0;
     if (!withObjects) {
       this.sky.draw(pass);
+      waterCalls = this.water.draw(pass, planes, planeCount);
       pass.end();
     } else {
       pass.end();
       this.hiz.ensure(depth);
       this.hiz.build(encoder);
-      this.objects.cull(encoder, this.hiz, colorTexture.width, colorTexture.height);
+      // frozen (debug): keep last frame's draw lists too, so what is drawn is exactly the frozen result
+      if (cullObjects) this.objects.cull(encoder, this.hiz, colorTexture.width, colorTexture.height);
       const pass2 = encoder.beginRenderPass({
         colorAttachments: [{ view: color, loadOp: 'load', storeOp: 'store' }],
         depthStencilAttachment: { view: depthView, depthLoadOp: 'load', depthStoreOp: 'discard' },
@@ -120,10 +133,13 @@ export class Renderer {
       pass2.setBindGroup(0, this.frame.bindGroup);
       objectCalls = this.objects.draw(pass2);
       this.sky.draw(pass2);
+      waterCalls = this.water.draw(pass2, planes, planeCount);
+      objectCalls += this.objects.drawDebug(pass2);
+      if (this.showHizLevel >= 0) objectCalls += this.hiz.drawDebug(pass2, this.showHizLevel, this.near);
       pass2.end();
     }
     this.device.queue.submit([encoder.finish()]);
     if (withObjects) this.objects.afterSubmit();
-    this.drawCalls = this.terrain.drawCalls + this.caves.drawn + objectCalls + 1;
+    this.drawCalls = this.terrain.drawCalls + this.caves.drawn + objectCalls + waterCalls + 1;
   }
 }

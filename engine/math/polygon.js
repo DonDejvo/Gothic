@@ -56,3 +56,49 @@ export function distanceToSegment(x, z, a, b) {
   const pz = a[1] + t * dz - z;
   return Math.sqrt(px * px + pz * pz);
 }
+
+/**
+ * Mean value coordinates of point (x, z) in a polygon: one weight per corner, summing to 1, such that
+ * sum(w_i * corner_i) = the point. Moving the corners and mixing them with the SAME weights moves the point along
+ * smoothly: a point near a moved corner follows it closely, a point far away hardly moves. Works for any simple
+ * polygon (convex or not), inside or outside (Floater 2003, Hormann & Floater 2006).
+ *   w_i = (tan(a_(i-1) / 2) + tan(a_i / 2)) / r_i,  then divided by their sum
+ *   r_i = distance from the point to corner i, a_i = signed angle at the point between corners i and i+1.
+ * @param {number[][]} poly
+ * @returns {number[]}
+ */
+export function meanValueCoordinates(x, z, poly) {
+  const n = poly.length;
+  const sx = [];
+  const sz = [];
+  const r = [];
+  for (let i = 0; i < n; i++) {
+    sx.push(poly[i][0] - x);
+    sz.push(poly[i][1] - z);
+    r.push(Math.hypot(sx[i], sz[i]));
+    if (r[i] < 1e-9) return poly.map((_, k) => (k === i ? 1 : 0)); // on a corner
+  }
+  const tanHalf = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const cross = sx[i] * sz[j] - sz[i] * sx[j]; // 2 * signed triangle area
+    const dot = sx[i] * sx[j] + sz[i] * sz[j];
+    if (Math.abs(cross) < 1e-9 * r[i] * r[j]) {
+      if (dot < 0) {
+        // on the edge i-j: plain linear mix of its two corners
+        const w = poly.map(() => 0);
+        w[i] = r[j] / (r[i] + r[j]);
+        w[j] = r[i] / (r[i] + r[j]);
+        return w;
+      }
+      tanHalf[i] = 0; // in line with the edge, outside it: angle 0
+    } else tanHalf[i] = (r[i] * r[j] - dot) / cross;
+  }
+  const w = new Array(n);
+  let sum = 0;
+  for (let i = 0; i < n; i++) {
+    w[i] = (tanHalf[(i + n - 1) % n] + tanHalf[i]) / r[i];
+    sum += w[i];
+  }
+  return w.map((v) => v / sum);
+}

@@ -1,6 +1,6 @@
 import shader from './preview.wgsl?raw';
 
-export const MODES = ['lit', 'albedo', 'height', 'normal', 'roughness', 'AO'];
+export const MODES = ['Lit', 'Albedo', 'Height', 'Normal', 'Roughness', 'AO'];
 
 /** Draws one generated texture into the preview canvas. */
 export class Preview {

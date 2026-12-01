@@ -14,15 +14,9 @@
       <a class="home" href="/">◂</a>
       <h1>Model lab</h1>
       <div class="bar-group">
-        <span class="dim">select</span>
-        <button id="sel-all">all</button>
-        <button id="sel-none">none</button>
-        <button id="sel-stale" title="not exported yet, or recipe/generator/textures changed since export">stale</button>
-      </div>
-      <div class="bar-group">
-        <button id="save">Save recipe</button>
-        <button id="textures" title="generate the textures the models use that are missing or stale (same generators as the texture lab)">Generate textures</button>
-        <button id="export" class="primary">Export selected</button>
+        <button id="save" title="Save the recipe file (content/recipes/). Ctrl+S">Save</button>
+        <button id="textures" title="Export the textures these models use that are missing or outdated (same generators as the texture lab)">Export Missing Textures</button>
+        <button id="export" class="primary" title="Generate the selected assets and write them for the game (content/assets/)">Export Selected</button>
       </div>
       <div id="status" class="status-line"></div>
     </header>
@@ -35,7 +29,7 @@
           <span id="stats" class="dim"></span>
         </div>
         <div class="stage model-stage"><canvas id="preview"></canvas></div>
-        <p class="hint dim">Drag = turn, wheel = zoom. "impostor" bakes the side + top picture of the group now and shows them as the game does far away.</p>
+        <p class="hint dim">Drag = orbit, wheel = zoom. "Impostor" bakes the side + top picture of the group now and shows them as the game does far away.</p>
       </section>
       <aside id="params" class="params"></aside>
     </main>

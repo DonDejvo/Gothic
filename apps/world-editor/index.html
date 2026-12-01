@@ -13,29 +13,30 @@
       <a class="home" href="/">◂</a>
       <h1>World editor</h1>
       <div class="bar-group">
-        <button id="save">Save recipe</button>
-        <button id="build" title="generate the terrain and every cave mesh and write them for the game">Build geometry</button>
-        <button id="bake" title="bake every static light into the terrain and every cave mesh">Bake lights</button>
+        <button id="save" title="Save the map (content/recipes/world.json). Ctrl+S">Save</button>
+        <button id="build" title="Generate the terrain, every cave, the scattered objects and the water, and write them for the game">Build Geometry</button>
+        <button id="bake" title="Bake every static light into the terrain and every cave">Build Lighting</button>
       </div>
       <div class="bar-group" id="sel-modes">
-        <span class="dim">select</span>
-        <button data-mode="object" title="1">Objects 1</button>
-        <button data-mode="edge" title="2">Edges 2</button>
-        <button data-mode="vertex" title="3">Vertices 3</button>
+        <span class="dim">Select mode</span>
+        <button data-mode="object" title="Object select mode (1)">Object <kbd>1</kbd></button>
+        <button data-mode="edge" title="Edge select mode (2)">Edge <kbd>2</kbd></button>
+        <button data-mode="vertex" title="Vertex select mode (3)">Vertex <kbd>3</kbd></button>
       </div>
       <div class="bar-group" id="xtools">
-        <span class="dim">tool</span>
-        <button data-xtool="select" title="Q">Select Q</button>
-        <button data-xtool="move" title="W">Move W</button>
-        <button data-xtool="rotate" title="E">Rotate E</button>
-        <button data-xtool="scale" title="R">Scale R</button>
-        <button data-xtool="pivot" title="D: place the pivot for rotate / scale">Pivot D</button>
-        <button id="pivot-reset" title="C: pivot back to the center of the selection">Center pivot</button>
+        <span class="dim">Tool</span>
+        <button data-xtool="select" title="Select (Q)">Select <kbd>Q</kbd></button>
+        <button data-xtool="move" title="Move (W)">Move <kbd>W</kbd></button>
+        <button data-xtool="rotate" title="Rotate (E)">Rotate <kbd>E</kbd></button>
+        <button data-xtool="scale" title="Scale (R)">Scale <kbd>R</kbd></button>
+        <button data-xtool="pivot" title="Place the pivot for rotate / scale (D)">Pivot <kbd>D</kbd></button>
+        <button id="pivot-reset" title="Reset the pivot to the center of the selection (C)">Reset Pivot <kbd>C</kbd></button>
       </div>
       <div class="bar-group">
-        <button id="play" class="play" title="play: walk/fly the world in 3D from the player start (Esc frees the mouse)">▶</button>
-        <label class="dim"><input id="show-terrain" type="checkbox" checked /> terrain</label>
-        <label class="dim"><input id="show-areas" type="checkbox" checked /> area colors</label>
+        <button id="play" class="play" title="Play the world in 3D from the Player Start (Esc releases the mouse)">▶ Play</button>
+        <span class="dim">Show</span>
+        <label class="dim"><input id="show-terrain" type="checkbox" checked /> Terrain shading</label>
+        <label class="dim"><input id="show-areas" type="checkbox" checked /> Area colors</label>
       </div>
       <div id="badges" class="bar-group"></div>
       <div id="info" class="status-line"></div>

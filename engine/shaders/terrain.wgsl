@@ -35,10 +35,10 @@ override HOLES: bool = false;
 const CELLS: i32 = 32; // grid cells per square side
 
 struct VsIn {
-  // Grid coordinate -1..33. -1 and 33 are the skirt ring: same position as the edge vertex,
-  // but pushed down, forming a short wall that hides cracks between squares of different sizes.
-  @location(0) grid: vec2<i32>,
-  // Per instance (one selected quadtree square): corner x, corner z, size, level.
+  @location(0) grid: vec2<i32>, // grid coordinate 0..32
+  // Per instance (one selected quadtree square): corner x, corner z, size, and packed info:
+  // bits 0-2 level, then 3 bits each for the west, east, north, south side: how many levels coarser
+  // the neighbor across that side is (engine/world/quadtree.js markCoarserNeighbors).
   @location(1) square: vec4f,
 }
 
@@ -54,24 +54,45 @@ fn heightAt(t: vec2<i32>) -> f32 {
   return textureLoad(heightTex, clamp(t, vec2<i32>(0), maxT), 0).r;
 }
 
+// Cracks: on a side that touches a coarser neighbor (its vertices are 2^diff of ours apart), each vertex
+// in between two of the neighbor's vertices is moved onto the previous one. The triangles touching it
+// become zero-sized (free to draw) and both squares end up with exactly the same edge vertices, computed
+// the same way: watertight. (Putting the vertex ON the neighbor's edge line instead leaves a "T-junction",
+// where rounding can drop single pixels: visible as blue sky dots in the Hi-Z debug view.)
+fn snapAlong(t: i32, diff: u32) -> i32 {
+  let step = 1 << diff;
+  return t - t % step;
+}
+
 @vertex
 fn vs(input: VsIn) -> VsOut {
-  let c = clamp(input.grid, vec2<i32>(0), vec2<i32>(CELLS));
-  let isSkirt = any(input.grid != c);
+  var c = input.grid;
+  let info = u32(input.square.w);
+  let west = (info >> 3u) & 7u;
+  let east = (info >> 6u) & 7u;
+  let north = (info >> 9u) & 7u;
+  let south = (info >> 12u) & 7u;
+  // (corners have even indices along both sides, so they never move)
+  if (c.x == 0 && west > 0u) {
+    c.y = snapAlong(c.y, west);
+  } else if (c.x == CELLS && east > 0u) {
+    c.y = snapAlong(c.y, east);
+  } else if (c.y == 0 && north > 0u) {
+    c.x = snapAlong(c.x, north);
+  } else if (c.y == CELLS && south > 0u) {
+    c.x = snapAlong(c.x, south);
+  }
   let cellSize = input.square.z / f32(CELLS);
   let xz = input.square.xy + vec2f(c) * cellSize;
 
   // squares are powers of two in size, so every vertex lands exactly on a texel
-  var h = heightAt(vec2<i32>(round(xz)));
-  if (isSkirt) {
-    h -= input.square.z * 0.05;
-  }
+  let h = heightAt(vec2<i32>(round(xz)));
 
   var o: VsOut;
   o.world = vec3f(xz.x, h, xz.y);
   o.clip = frame.viewProj * vec4f(o.world, 1.0);
   o.gridPos = vec2f(c);
-  o.level = input.square.w;
+  o.level = f32(info & 7u);
   return o;
 }
 

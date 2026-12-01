@@ -5,7 +5,26 @@
 // Fog density at height y: density * exp(-falloff * (y - baseHeight)).
 // Along the line from the camera to the point, the average of that exponential has a closed form,
 // so no ray marching is needed.
+// Under water (camera below a lake / river surface, frame.water.x = 1): instead of the air fog, a thick murky
+// green: red light is absorbed first (things turn green-blue right away), and after ~15 m everything is the
+// water's own color. Darker the deeper the camera is (less light reaches down).
+const UNDERWATER_DENSITY = 0.14;
+
+fn underwaterColor() -> vec3f {
+  let light = frame.sunColor.rgb * max(frame.sunDir.y, 0.0) * 0.35 + mix(frame.skyHorizon.rgb, frame.skyZenith.rgb, 0.5) * 0.5;
+  let deep = exp(-max(frame.water.y - frame.camPos.y, 0.0) * 0.08);
+  return vec3f(0.05, 0.11, 0.08) * light * (0.35 + 0.65 * deep);
+}
+
+fn underwaterFog(color: vec3f, dist: f32) -> vec3f {
+  let amount = 1.0 - exp(-dist * UNDERWATER_DENSITY);
+  return mix(color * vec3f(0.45, 0.75, 0.7), underwaterColor(), amount);
+}
+
 fn applyFog(color: vec3f, world: vec3f) -> vec3f {
+  if (frame.water.x > 0.5) {
+    return underwaterFog(color, length(world - frame.camPos.xyz));
+  }
   let toP = world - frame.camPos.xyz;
   let dist = length(toP);
   let falloff = frame.fog.y;

@@ -1,0 +1,10 @@
+{
+  "format": "gothic-water",
+  "version": 1,
+  "mesh": "world/water.mesh",
+  "texture": "water",
+  "textureSize": 512,
+  "lakes": 1,
+  "rivers": 1,
+  "triangles": 11658
+}

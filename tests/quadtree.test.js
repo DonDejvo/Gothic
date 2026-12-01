@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mat4 } from 'gl-matrix';
 import { Heightmap } from '../engine/world/heightmap.js';
-import { TerrainQuadtree } from '../engine/world/quadtree.js';
+import { TerrainQuadtree, unpackSquareInfo } from '../engine/world/quadtree.js';
 import { extractPlanes } from '../engine/math/frustum.js';
 import { reversedInfinitePerspective } from '../engine/camera/camera.js';
 
@@ -54,5 +54,28 @@ describe('terrain quadtree', () => {
     const all = qt.select([128, 20, 250], planes, count, 1.5, out);
     expect(qt.stats.culled).toBeGreaterThan(0);
     expect(area(out, all)).toBeLessThan(SIZE * SIZE);
+  });
+  it('records, per side, how many levels coarser the neighbor is (for closing cracks)', () => {
+    const big = 2048;
+    const w = big + 1;
+    const hm = new Heightmap(w, w, 1, new Float32Array(w * w));
+    const qt = new TerrainQuadtree(hm, { rootSize: big, minSize: 32 });
+    const out = new Float32Array(4096 * 4);
+    const n = qt.select([100, 5, 1900], new Float32Array(24), 0, 1.5, out); // no culling: every square drawn
+    const squares = Array.from({ length: n }, (_, s) => ({ x: out[s * 4], z: out[s * 4 + 1], size: out[s * 4 + 2], ...unpackSquareInfo(out[s * 4 + 3]) }));
+    const at = (x, z) => squares.find((q) => x >= q.x && x < q.x + q.size && z >= q.z && z < q.z + q.size);
+    let coarserSides = 0;
+    for (const q of squares) {
+      // a point just outside each side: west, east, north, south
+      const probes = [[q.x - 1, q.z + 1], [q.x + q.size + 1, q.z + 1], [q.x + 1, q.z - 1], [q.x + 1, q.z + q.size + 1]];
+      probes.forEach(([x, z], k) => {
+        const nb = at(x, z);
+        const want = nb ? Math.max(0, q.level - nb.level) : 0;
+        expect(q.edges[k]).toBe(want);
+        if (want) coarserSides++;
+      });
+    }
+    expect(coarserSides).toBeGreaterThan(10);
+    expect(Math.max(...squares.flatMap((q) => q.edges))).toBe(1); // neighbors differ by at most one level
   });
 });

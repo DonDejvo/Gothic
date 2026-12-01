@@ -13,6 +13,7 @@
 //   Selection modes: 1 objects, 2 edges, 3 vertices.
 
 import { evalHeightModel, fitHeightModel } from '@gen/terrain/heightModel.js';
+import { meanValueCoordinates } from '@engine/math/polygon.js';
 import { beginDrag, edit, emit, hooks, listOf, partArray, redo, select, selected, setTool, store, undo, uniqueId } from './store.js';
 import {
   allObjects, edgesInRect, edgesOf, getPoint, modeSet, nearestEdge, nearestPoint, objectKey, parseKey, partTypeOf, pivot,
@@ -121,6 +122,52 @@ export class MapView {
 
   // ------------------------------------------------------------ drawing
 
+  /** Water: lakes = blue over the area + height label; rivers = blue centre line + flow arrows. */
+  drawWater() {
+    const { ctx } = this;
+    const dpr = devicePixelRatio;
+    for (const a of listOf('area')) {
+      if (!a.water) continue;
+      this.path(a.polygon, true);
+      ctx.fillStyle = 'rgba(40, 110, 200, 0.35)';
+      ctx.fill();
+      const cx = a.polygon.reduce((s, p) => s + p[0], 0) / a.polygon.length;
+      const cz = a.polygon.reduce((s, p) => s + p[1], 0) / a.polygon.length;
+      const [sx, sy] = this.toScreen(cx, cz);
+      this.label(`water ${a.water.height} m`, sx, sy);
+    }
+    for (const l of listOf('line')) {
+      if (!l.water) continue;
+      const pts = l.water.reverse ? [...l.points].reverse() : l.points;
+      this.path(pts, false);
+      ctx.lineWidth = Math.max(1.5 * dpr, l.width * 0.4 * this.view.scale);
+      ctx.strokeStyle = 'rgba(70, 150, 240, 0.9)';
+      ctx.stroke();
+      // an arrow every ~80 px along the flow
+      const spacing = (80 * dpr) / this.view.scale;
+      let carry = spacing / 2;
+      for (let k = 0; k + 1 < pts.length; k++) {
+        const [ax, az] = pts[k];
+        const [bx, bz] = pts[k + 1];
+        const len = Math.hypot(bx - ax, bz - az);
+        for (let d = carry; d < len; d += spacing) {
+          const [sx, sy] = this.toScreen(ax + ((bx - ax) * d) / len, az + ((bz - az) * d) / len);
+          const [ex, ey] = this.toScreen(bx, bz);
+          const ang = Math.atan2(ey - sy, ex - sx);
+          const r = 6 * dpr;
+          ctx.beginPath();
+          ctx.moveTo(sx + Math.cos(ang) * r, sy + Math.sin(ang) * r);
+          ctx.lineTo(sx + Math.cos(ang + 2.5) * r, sy + Math.sin(ang + 2.5) * r);
+          ctx.lineTo(sx + Math.cos(ang - 2.5) * r, sy + Math.sin(ang - 2.5) * r);
+          ctx.closePath();
+          ctx.fillStyle = '#d8ecff';
+          ctx.fill();
+        }
+        carry = (((carry - len) % spacing) + spacing) % spacing;
+      }
+    }
+  }
+
   draw() {
     const { ctx, canvas } = this;
     const dpr = devicePixelRatio;
@@ -161,6 +208,7 @@ export class MapView {
       ctx.strokeStyle = typeColor.get(l.type) ?? '#ff00ff';
       ctx.stroke();
     }
+    this.drawWater();
 
     for (const c of listOf('cave')) {
       const nodes = new Map(c.nodes.map((n) => [n.id, n]));
@@ -972,6 +1020,7 @@ export class MapView {
       text: '',
       // players being rotated turn with the rotation (their facing direction)
       startYaw: new Map(listOf('player').filter((pl) => keys.includes(pointKey('player', pl.id, 'pos', 0))).map((pl) => [pl.id, pl.yaw ?? 0])),
+      followers: heightFollowers(keys),
     };
     beginDrag(); // one undo step for the whole drag
   }
@@ -1021,6 +1070,19 @@ export class MapView {
           const [x, z] = /** @type {number[]} */ (t.startPos.get(k));
           const [nx, nz] = fn(x, z);
           setPoint(k, round(nx), round(nz));
+        }
+        // height points of areas whose corners moved: same weights, new corners
+        for (const { area, points } of t.followers) {
+          for (const { index, w } of points) {
+            let x = 0;
+            let z = 0;
+            area.polygon.forEach(([px, pz], i) => {
+              x += w[i] * px;
+              z += w[i] * pz;
+            });
+            area.heights[index][0] = round(x);
+            area.heights[index][1] = round(z);
+          }
         }
         if (t.type === 'rotate' && t.startYaw) {
           for (const [id, yaw0] of t.startYaw) {
@@ -1150,7 +1212,7 @@ export class MapView {
       setTool({ name: 'select' });
       selectWhole('light', id);
       const y = listOf('light').find((l) => l.id === id)?.p[1];
-      this.onStatus(`Created ${id}${parent ? ` under ${parent}, y ${y} m (follows the parent, see Hierarchy)` : `, y ${y} m`}. Bake lights (top bar) to see it in the game.`);
+      this.onStatus(`Created ${id}${parent ? ` under ${parent}, y ${y} m (follows the parent, see Hierarchy)` : `, y ${y} m`}. Build Lighting (top bar) to see it in the game.`);
     } else if (name === 'placePlayer') {
       // the one player start; parented like a light, standing on the ground
       const parent = store.tool.parent;
@@ -1306,6 +1368,29 @@ export function selectWhole(kind, id) {
   else set.add(objectKey(kind, id));
   store.pivot = null;
   select({ kind, id });
+}
+
+/**
+ * Height points that follow their area's corners during a vertex / edge transform.
+ * When some corners of an area are dragged but its height points are not, each height point is stored as
+ * "mean value coordinates" of the corners (one weight per corner, see engine/math/polygon.js) at the start of the
+ * drag; every update puts it at the same weighted mix of the corners' new positions. So a point keeps its place
+ * relative to the shape: near a moved corner it follows that corner, far away it barely moves.
+ * Height points that are themselves part of the drag (selected) are moved by the drag as before.
+ * @param {string[]} keys  point keys being transformed
+ */
+function heightFollowers(keys) {
+  const set = new Set(keys);
+  const out = [];
+  for (const area of listOf('area')) {
+    if (!area.polygon.some((_, i) => set.has(pointKey('area', area.id, 'polygon', i)))) continue;
+    const points = [];
+    area.heights.forEach(([x, z], index) => {
+      if (!set.has(pointKey('area', area.id, 'heights', index))) points.push({ index, w: meanValueCoordinates(x, z, area.polygon) });
+    });
+    if (points.length) out.push({ area, points });
+  }
+  return out;
 }
 
 const MIN_POINTS = { polygon: 3, points: 2, heights: 1, nodes: 1, entrances: 0 };

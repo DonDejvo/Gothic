@@ -44,7 +44,7 @@ Recipes: `content/recipes/{textures,terrain-types,world}.json`. Validator: `gen/
 ### Tool requirements (from the user)
 - Stale detection: recipe hash or generator version differs from `content/assets/manifest.json`.
   World editor (user's decision, simpler than per-item steps): exactly TWO whole-world steps,
-  "Build geometry" (terrain + every cave mesh, written to content/assets) and "Bake lights" (every
+  "Build Geometry" (terrain + every cave mesh, written to content/assets) and "Build Lighting" (every
   static light into the terrain light map + every cave mesh). No partial/mask regeneration, no per-cave export.
   The texture lab still regenerates single / selected / stale textures.
 - Exact parameters, explicit seeds: same recipe = same output. Nothing random without a seed in the recipe.
@@ -92,7 +92,12 @@ Recipes: `content/recipes/{textures,terrain-types,world}.json`. Validator: `gen/
 - Every selected square = one instance (corner x, z, size) of ONE shared 33x33 grid mesh,
   drawn with ONE instanced draw.
 - Normal map exported by the world editor (1 m spacing).
-- Cracks between levels: skirts first, CDLOD-style morphing later.
+- Cracks between levels: NO skirts (user decision: skirt walls stuck into cave entrances). After choosing the
+  squares, the quadtree records per square side how many levels coarser the neighbor is (packed into the 4th
+  instance float with the level); the vertex shader moves each in-between vertex of that side onto the
+  previous coarse vertex (zero-size triangles, identical edge vertices on both sides = watertight; putting it
+  on the coarse edge line left T-junction pinholes, found with the Hi-Z debug view). Neighbors differ by at
+  most 1 level (tested).
 - Terrain surface: splat map (which texture where) generated from the areas' terrain types;
   the textures themselves are images made in the texture lab.
 
@@ -161,6 +166,15 @@ Final light = `sunColor(t) * sunVisibility * N.L  +  skyColor(t) * skyVisibility
   in caves/huts placed by hand. Each stores sky visibility per direction as
   L1 spherical harmonics (4 numbers) + local light RGB. Exported by the world editor.
 
+## Tool UI conventions (user rule)
+- Labels follow game-engine standards, Title Case for actions: Save (`*` = unsaved changes, Ctrl+S),
+  Build Geometry, Build Lighting, Export Selected, Export Missing Textures, ▶ Play / ■ Stop.
+- Status: "Up to date" / "Outdated" (texture/model) or "Needs rebuild" (world steps) / "Not exported" / "Not built",
+  "Modified" for unsaved edits. Never internal words (stale, recipe, ok).
+- Mode/tool buttons show the name + shortcut as a `<kbd>` badge (Move [W]); tooltips say "Name (key)".
+- Game debug panel: stat names like engines (FPS, Frame time (CPU), Draw calls, Frustum culled, Occluded, Visible);
+  settings grouped under Camera / Terrain LOD / Culling / Visualize, legends in small text.
+
 ## Rendering defaults
 - Forward rendering, as few render passes as possible.
 - Render resolution = CSS size x min(devicePixelRatio, 1.5).
@@ -172,7 +186,7 @@ Final light = `sunColor(t) * sunVisibility * N.L  +  skyColor(t) * skyVisibility
 ## Planned later (not decided in detail yet)
 - Dynamic shadows: 2 cascaded shadow maps for the sun (near range) + cube shadow map for the player's torch.
 - Many dynamic lights: clustered lighting (compute bins lights into a 3D screen grid).
-- Water: Gerstner waves, Fresnel, depth-based color, refraction, planar or sky reflection.
+- Water: done (see status 9). Later maybe: Gerstner vertex waves, refraction, planar reflection.
 - Sun: lens flare + light shafts.
 - Player: Gothic-style third-person walker with heightmap collision (early milestones use a free-fly camera).
 
@@ -239,19 +253,19 @@ tests/                     Vitest: quadtree, frustum, BVH, RNG, io round-trips
 
 ## Status / plan
 1. DONE: formats (`docs/formats.md`, `engine/io/`, example recipes, validator + tests).
-2. DONE: game renderer: quadtree terrain (one instanced draw, skirts, frustum culling), sky, fog,
+2. DONE: game renderer: quadtree terrain (one instanced draw, crack-free edges without skirts, frustum culling), sky, fog,
    fly camera (touch + desktop), debug overlay + top-down quadtree map.
    Loads the terrain exported by the world editor.
 3. DONE: texture lab (`apps/texture-lab/`): 4 GPU compute generators (`gen/materials/shaders/`:
    grass, soil, stones, rock) + shared finish pass (normals, AO). Parameter definitions in
    `gen/materials/schemas.js` drive validation, UI and hashing. Live preview (lit / channels, tiled),
-   select all / none / stale, export selected -> PNGs (own encoder `engine/io/png.js`) + manifest.
+   "Select all" checkbox at the top of the list, Export Selected -> PNGs (own encoder `engine/io/png.js`) + manifest.
 4. DONE: world editor (`apps/world-editor/`): 2D map editor (areas, height points, lines, cave graphs,
    lights, ...; drag/insert/delete points, undo/redo, problems list) + ▶ 3D play view (engine renderer).
    Terrain generator `gen/terrain/` (height model in JS, 3 GPU passes in row bands).
-   Top bar: "Build geometry" (heightmap u16 + splat u8x4 + all cave meshes + caves.json, manifest
-   `world:geometry`) and "Bake lights" (lights.json + baked bytes of every cave mesh, manifest `world:lights`,
-   depends on the geometry hash). Badges: geometry built/stale, lights baked/stale.
+   Top bar: "Build Geometry" (heightmap u16 + splat u8x4 + all cave meshes + caves.json, manifest
+   `world:geometry`) and "Build Lighting" (lights.json + baked bytes of every cave mesh, manifest `world:lights`,
+   depends on the geometry hash). Badges: "Geometry: Up to date / Needs rebuild / Not built", same for Lighting.
    Debug: `editor.store` / `editor.app` / `editor.geometry` in the browser console.
    Map controls (user's choice): LEFT mouse = action of the active tool; Q select, W move, E rotate, R scale
    (sticky: a tool stays active until another tool key or toolbar button),
@@ -263,6 +277,8 @@ tests/                     Vitest: quadtree, frustum, BVH, RNG, io round-trips
    `geometry.js`: key strings for every point/edge + spatial grid index (`engine/math/spatialGrid.js`,
    32 m cells, rebuilt lazily after edits) for all hit tests and rectangle queries.
    Rotate/scale change x/z only (chamber y and radii stay).
+   Height points follow their area's shape: dragging corners/edges re-places unselected height points with mean value
+   coordinates taken at drag start (`meanValueCoordinates` in `engine/math/polygon.js`, `heightFollowers` in map.js).
    Child objects (user rule): height points and lights are OBJECTS, not vertices. Object mode is level by
    level: a click selects a top-level object; while an object or one of its children is selected, its
    children (height points, objects parented to it) can be clicked directly. Vertex mode skips them.
@@ -274,7 +290,7 @@ tests/                     Vitest: quadtree, frustum, BVH, RNG, io round-trips
    Texture memory: 2 arrays x 20 layers x 512² ≈ 56 MB; consider 256 on weak phones.
 6. DONE: caves. `gen/caves/`: shapes -> density field (GPU, 0.5 m, terrain-aware: air only below
    ground except in entrance tubes) -> surface nets (CPU, `surfaceNets.js`, tested) -> exact cut at the
-   ground -> `.mesh` + hole mask. Editor: built with everything else by "Build geometry". Game: `engine/render/cavePass.js` (1 draw per visible cave, frustum-culled,
+   ground -> `.mesh` + hole mask. Editor: built with everything else by "Build Geometry". Game: `engine/render/cavePass.js` (1 draw per visible cave, frustum-culled,
    region textures per vertex + slope texture on walls (triplanar), sky light fading with depth + torch at the camera), terrain holes via a
    hole-mask texture and a second terrain pipeline (`override HOLES`) used only on squares that
    overlap a hole patch. Debug camera may go underground inside cave bounds.
@@ -289,7 +305,7 @@ tests/                     Vitest: quadtree, frustum, BVH, RNG, io round-trips
    `parent`; object-mode transforms move all descendants (`geometry.withDescendants`).
    "y follows parent" (any object with a height: lights, player, caves; `apps/world-editor/parentHeight.js`,
    `yFromParent` / `yOffset`, docs/formats.md 3.5): after every finished edit (store `hooks.settle`, not
-   during drags) and after Build geometry, y = parent height at x, z + offset (cave parent: closest cave-graph
+   during drags) and after Build Geometry, y = parent height at x, z + offset (cave parent: closest cave-graph
    point; area/line parent: terrain; light/player parent: its y). Disabled without a parent.
    Hierarchy list (left panel): tree by parent, foldable (`store.collapsed`), name + type only (no colors /
    badges), clicking a row switches to object mode, one "+ Add" menu; the selected
@@ -303,12 +319,14 @@ tests/                     Vitest: quadtree, frustum, BVH, RNG, io round-trips
    culling first with placeholders, then the model lab).
    DONE milestone 1 (culling): placeholder models (`gen/models/placeholder.js`, `npm run make:placeholder-models`,
    recipe `content/recipes/models.json`), scatter rules in terrain-types (`gen/scatter/scatter.js`, run by
-   Build geometry -> `world/objects.{json,bin}`), BVH frustum walk (CPU) -> candidates -> Hi-Z pyramid
-   (`engine/render/hiz.js`, farthest depth per 2x2) -> cull compute (`objectCull.wgsl`: sphere -> screen rect ->
+   Build Geometry -> `world/objects.{json,bin}`), BVH frustum walk (CPU) -> candidates -> Hi-Z pyramid
+   (`engine/render/hiz.js`, farthest depth per 2x2) -> cull compute (`objectCull.wgsl`: the object's BVH box (not the sphere: it reached into caves) -> screen rect ->
    Hi-Z level with <= 2x2 texels, LOD by distance, atomic append) -> drawIndexedIndirect per (model, LOD)
    with a dynamic-offset uniform for the list start (no `indirect-first-instance` needed).
    Renderer: with objects, pass 1 terrain + caves, compute Hi-Z + cull, pass 2 objects + sky.
-   Debug overlay: objects all / in view / not hidden per LOD (async readback), "object occlusion" toggle.
+   Debug overlay: objects in the world / frustum culled / occluded / drawn (meshes + impostors, async readback),
+   "Occlusion culling" toggle, "BVH nodes" + "Object bounds" (colored by result, no depth test), "Hi-Z mip N"
+   picture bottom-left (`engine/shaders/hizDebug.wgsl`); "Freeze culling" freezes the GPU cull result too.
    DONE model lab phases 1-3 (details + next steps in `docs/models.md`): `apps/model-lab/` edits
    `content/recipes/models.json` (generators `gen/models/`: tree, rock, wood, plant; `variants` = seed + k),
    live preview with the game's object shader, "Generate textures" for the textures the models need
@@ -320,6 +338,16 @@ tests/                     Vitest: quadtree, frustum, BVH, RNG, io round-trips
    ALL impostors in ONE draw call); LOD 1 removed (only full mesh + impostor), trunk holes fixed
    (see docs/models.md). OPEN: mesh draw calls (one per model variant; options in docs/models.md).
    NEXT: runtime grass field, hand-placed objects. Later: day/night + horizon maps, flicker, shadows, player.
+9. DONE: water (user decisions: rivers = `depth` above the bed, waterfalls automatic where the surface drops steeply;
+   lake waves = lighting only; blend + depth tint, no refraction pass; ripples/foam from the texture lab).
+   Recipe: area `water { height, waves }`, line `water { depth, speed, reverse }` (editor: area / line panels; map
+   shows lakes in blue and river flow arrows). Build Geometry -> `gen/water/water.js` -> `world/water.{json,mesh}`
+   (one mesh, one draw call, `engine/render/waterPass.js` + `water.wgsl`, drawn last, blended). Scatter skips spots
+   under lakes. Texture `use: "water"` (generator `water`); terrain arrays now hold only `use: "terrain"` textures
+   (`terrainTextureList`). Lake waves move with `waves` (3 layers, up to ~3 m/s swell). River falls: `fall` per
+   vertex, foam fades in/out, streak stretch baked into v, sheet narrowed to the gorge + pushed 1.5 m off the face. Triangles sorted lowest first
+   + water writes depth (blended): depth keeps nearer water in front from every side, sort handles the view from above. Under water: `frame.water` (CPU lookup
+   `engine/world/waterSurface.js`) switches applyFog to murky underwater fog, sky to water color, surface from below.
 
 ## Commands
 - `npm run dev`: dev server (HTTPS, self-signed) on port 5173; launcher at `/`, game at `/apps/game/`.

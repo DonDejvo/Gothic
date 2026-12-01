@@ -7,10 +7,31 @@
 // Per frame: start at the root; if the camera is close compared to the square's size, split
 // it into 4 children and look at each; otherwise draw it. Squares outside the view are dropped
 // along the way, together with everything inside them.
+//
+// Cracks: where a square touches a bigger (coarser) neighbor, the shared edge has more vertices on
+// the small square's side. Those extra vertices would sit at their own heightmap height, the big
+// square's edge is a straight line between its vertices: a gap opens. So after choosing the squares we
+// record, per square and side, how many levels coarser the neighbor there is; the vertex shader then
+// moves that side's in-between vertices onto the neighbor's vertices (terrain.wgsl). No skirts.
 
 import { OUTSIDE, testBox } from '../math/frustum.js';
 
 export const GRID_CELLS = 32; // cells per square side (33x33 vertices)
+
+/**
+ * The 4th instance float: level (3 bits) + for the west, east, north, south side how many levels coarser
+ * the neighbor is (3 bits each). Whole numbers below 2^15: exact in a float.
+ * @param {number} level
+ * @param {number[]} edges  [west, east, north, south]
+ */
+export function packSquareInfo(level, edges) {
+  return level + 8 * (edges[0] + 8 * edges[1] + 64 * edges[2] + 512 * edges[3]);
+}
+
+/** @returns {{ level: number, edges: number[] }} */
+export function unpackSquareInfo(v) {
+  return { level: v % 8, edges: [0, 1, 2, 3].map((k) => Math.floor(v / 8 / 8 ** k) % 8) };
+}
 
 export class TerrainQuadtree {
   /**
@@ -81,7 +102,7 @@ export class TerrainQuadtree {
    * @param {Float32Array} planes   from extractPlanes; pass planeCount 0 to disable culling
    * @param {number} planeCount
    * @param {number} lodFactor      split when distance < size * lodFactor
-   * @param {Float32Array} out      4 floats per square: x, z, size, level
+   * @param {Float32Array} out      4 floats per square: x, z, size, packed level + edges (see packSquareInfo)
    * @returns {number} squares written
    */
   select(cameraPos, planes, planeCount, lodFactor, out) {
@@ -95,7 +116,41 @@ export class TerrainQuadtree {
     this._out = out;
     this._max = Math.floor(out.length / 4);
     this.visit(0, 0, 0, (1 << planeCount) - 1);
+    this.markCoarserNeighbors(out, this.stats.count);
     return this.stats.count;
+  }
+
+  /**
+   * For every chosen square and each of its 4 sides: how many levels coarser the neighbor across that
+   * side is (0 = same or finer, or not drawn). Packed with the level into the 4th float.
+   * A grid of the smallest cells remembers which level covers each cell, then every square looks at the
+   * cell just outside each of its sides (a coarser neighbor covers that whole side, so one cell is enough).
+   */
+  markCoarserNeighbors(out, count) {
+    const n = this.rootSize / this.minSize; // smallest cells per side
+    if (!this._cells || this._cells.length !== n * n) this._cells = new Uint8Array(n * n);
+    const cells = this._cells;
+    cells.fill(0); // 0 = not drawn this frame, else level + 1
+    for (let s = 0; s < count; s++) {
+      const i0 = out[s * 4] / this.minSize;
+      const j0 = out[s * 4 + 1] / this.minSize;
+      const m = out[s * 4 + 2] / this.minSize;
+      const v = out[s * 4 + 3] + 1;
+      for (let j = j0; j < j0 + m; j++) cells.fill(v, j * n + i0, j * n + i0 + m);
+    }
+    for (let s = 0; s < count; s++) {
+      const i0 = out[s * 4] / this.minSize;
+      const j0 = out[s * 4 + 1] / this.minSize;
+      const m = out[s * 4 + 2] / this.minSize;
+      const level = out[s * 4 + 3];
+      const diff = (i, j) => {
+        if (i < 0 || j < 0 || i >= n || j >= n) return 0; // world edge
+        const v = cells[j * n + i];
+        return v === 0 ? 0 : Math.max(0, level - (v - 1));
+      };
+      // west (-x), east (+x), north (-z), south (+z)
+      out[s * 4 + 3] = packSquareInfo(level, [diff(i0 - 1, j0), diff(i0 + m, j0), diff(i0, j0 - 1), diff(i0, j0 + m)]);
+    }
   }
 
   visit(level, i, j, mask) {

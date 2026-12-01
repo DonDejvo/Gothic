@@ -2,7 +2,9 @@
 #include "common/objects.wgsl"
 
 // One thread per candidate object (the CPU's BVH frustum walk picked the candidates).
-// 1. Occlusion: the object's bounding sphere -> a box -> its rectangle on screen + its nearest depth.
+// 1. Occlusion: the object's box (the same tight box the BVH uses: the model's box turned by any yaw,
+//    scaled, placed) -> its rectangle on screen + its nearest depth. Not a box around the bounding sphere:
+//    for a tall tree that reaches meters below the ground, into caves under it.
 //    Pick the Hi-Z level where the rectangle covers at most 2 x 2 texels; if the object's nearest depth
 //    is farther than the farthest depth stored there, something (terrain) is in front of all of it.
 // 2. Visible: closer than the model's impostor distance -> append to the model's mesh list (one draw per
@@ -26,13 +28,20 @@ struct CullParams {
 @group(1) @binding(4) var<storage, read_write> args: array<atomic<u32>>; // 5 u32 per (model, LOD) draw
 @group(1) @binding(5) var hiz: texture_2d<f32>;
 @group(1) @binding(6) var<uniform> prm: CullParams;
+@group(1) @binding(7) var<storage, read_write> result: array<u32>; // per candidate: 1 mesh, 2 impostor, 3 hidden (debug boxes)
 
-fn occluded(c: vec3f, r: f32) -> bool {
+struct Box {
+  lo: vec4f, // min xyz
+  hi: vec4f, // max xyz
+}
+@group(1) @binding(8) var<storage, read> boxes: array<Box>; // per instance (BVH order), world space
+
+fn occluded(b: Box) -> bool {
   var lo = vec2f(1e9);
   var hi = vec2f(-1e9);
   var nearest = 0.0; // reversed Z: bigger = nearer
   for (var k = 0u; k < 8u; k++) {
-    let corner = c + r * vec3f(select(-1.0, 1.0, (k & 1u) != 0u), select(-1.0, 1.0, (k & 2u) != 0u), select(-1.0, 1.0, (k & 4u) != 0u));
+    let corner = select(b.lo.xyz, b.hi.xyz, vec3<bool>((k & 1u) != 0u, (k & 2u) != 0u, (k & 4u) != 0u));
     let clip = frame.viewProj * vec4f(corner, 1.0);
     if (clip.w < 0.05) {
       return false; // the box reaches behind the camera: keep it
@@ -77,16 +86,18 @@ fn cull(@builtin(global_invocation_id) gid: vec3u) {
   let index = candidates[i];
   let inst = instances[index];
   let m = models[inst.model];
-  let c = inst.pos + rotateYaw(m.sphere.xyz * inst.scale, inst.yaw);
-  let r = m.sphere.w * inst.scale;
-  if (prm.occlusion != 0u && occluded(c, r)) {
+  if (prm.occlusion != 0u && occluded(boxes[index])) {
+    result[i] = 3u;
     return;
   }
+  let c = inst.pos + rotateYaw(m.sphere.xyz * inst.scale, inst.yaw); // for the impostor distance
   let d = distance(frame.camPos.xyz, c) / prm.lodScale;
   if (d < m.lodDistances.x) {
+    result[i] = 1u;
     let slot = atomicAdd(&args[inst.model * 5u + 1u], 1u);
     visible[m.base + slot] = index;
   } else {
+    result[i] = 2u;
     let slot = atomicAdd(&args[prm.impostorDraw * 5u + 1u], 1u);
     visible[prm.impostorBase + slot] = index;
   }

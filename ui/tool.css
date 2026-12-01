@@ -89,3 +89,31 @@ select {
 .status-line.error {
   color: var(--bad);
 }
+
+/* keyboard shortcut shown inside a button, e.g. Move [W] */
+kbd {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 4px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font: 10px/14px ui-monospace, monospace;
+  opacity: 0.55;
+}
+
+/* "Select all" row at the top of an asset list (ui/selectAll.js) */
+.select-all {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--panel, #1c1a16);
+  border-bottom: 1px solid var(--line, #333);
+  cursor: pointer;
+}
+.select-all .dim {
+  margin-left: auto;
+}

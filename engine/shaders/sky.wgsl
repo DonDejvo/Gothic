@@ -1,5 +1,6 @@
 #include "common/frame.wgsl"
 #include "common/color.wgsl"
+#include "common/fog.wgsl"
 
 struct VsOut {
   @builtin(position) clip: vec4f,
@@ -20,6 +21,9 @@ fn vs(@builtin(vertex_index) i: u32) -> VsOut {
 
 @fragment
 fn fs(input: VsOut) -> @location(0) vec4f {
+  if (frame.water.x > 0.5) {
+    return vec4f(toDisplay(underwaterColor()), 1.0); // under water: the far end is just water
+  }
   // view ray through this pixel, built from the camera axes
   let dir = normalize(
     frame.camForward.xyz +

@@ -13,21 +13,15 @@
       <a class="home" href="/">◂</a>
       <h1>Texture lab</h1>
       <div class="bar-group">
-        <span class="dim">select</span>
-        <button id="sel-all">all</button>
-        <button id="sel-none">none</button>
-        <button id="sel-stale" title="not exported yet, or recipe/generator changed since export">stale</button>
-      </div>
-      <div class="bar-group">
-        <label class="dim">size
+        <label class="dim">Texture size
           <select id="size">
             <option>256</option>
             <option>512</option>
             <option>1024</option>
           </select>
         </label>
-        <button id="save">Save recipe</button>
-        <button id="export" class="primary">Export selected</button>
+        <button id="save" title="Save the recipe file (content/recipes/). Ctrl+S">Save</button>
+        <button id="export" class="primary" title="Generate the selected assets and write them for the game (content/assets/)">Export Selected</button>
       </div>
       <div id="status" class="status-line"></div>
     </header>
@@ -36,9 +30,9 @@
       <section class="center">
         <div class="preview-bar">
           <div id="modes" class="modes"></div>
-          <label>tiling <input id="tiling" type="range" min="1" max="4" step="1" value="2" /></label>
-          <label>light height <input id="light-height" type="range" min="5" max="85" step="1" value="35" /></label>
-          <label><input id="light-spin" type="checkbox" checked /> rotate light</label>
+          <label>Tiling <input id="tiling" type="range" min="1" max="4" step="1" value="2" /></label>
+          <label>Light height <input id="light-height" type="range" min="5" max="85" step="1" value="35" /></label>
+          <label><input id="light-spin" type="checkbox" checked /> Rotate light</label>
         </div>
         <div id="stage" class="stage"><canvas id="preview"></canvas></div>
         <p class="dim hint">Drag on the preview to move the light. Tiling 2+ shows whether the edges match.</p>

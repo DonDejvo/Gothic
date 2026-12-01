@@ -11,6 +11,7 @@ struct Frame {
   skyHorizon: vec4f,  // sky color at the horizon (also the fog color)
   fog: vec4f,         // x = density per meter, y = height falloff per meter, z = fog base height
   debug: vec4f,       // x = tint squares by level, y = grid lines, z = region colors instead of textures
+  water: vec4f,       // x = 1 if the camera is under water, y = height of that water's surface
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;

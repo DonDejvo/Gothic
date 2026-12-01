@@ -6,7 +6,7 @@
 
 import { distanceToSegment, findSelfIntersection, pointInPolygon } from '../../engine/math/polygon.js';
 import { checkParams } from '../materials/schemas.js';
-import { LIMITS } from '../terrain/prepare.js';
+import { LIMITS, terrainTextureList } from '../terrain/prepare.js';
 
 function insideOrOnEdge(x, z, poly) {
   if (pointInPolygon(x, z, poly)) return true;
@@ -46,10 +46,11 @@ export function validateTextures(lib) {
   checkHeader(r, lib, 'gothic-textures');
   if (!isNum(lib.size) || lib.size < 16 || (lib.size & (lib.size - 1)) !== 0) r.err('size must be a power of two >= 16');
   checkIds(r, lib.textures, 'textures');
-  if ((lib.textures ?? []).length > LIMITS.textures) r.err(`too many textures (max ${LIMITS.textures})`);
+  if (terrainTextureList({ textures: lib.textures ?? [] }).length > LIMITS.textures) r.err(`too many terrain textures (max ${LIMITS.textures}; object and water textures don't count)`);
   for (const t of lib.textures ?? []) {
     const at = `texture "${t.id}"`;
     if (typeof t.group !== 'string') r.err(`${at}: missing group`);
+    if (t.use !== undefined && !['terrain', 'object', 'water'].includes(t.use)) r.err(`${at}: use must be "terrain", "object" or "water"`);
     const p = checkParams(t.generator, t.params, at);
     p.errors.forEach(r.err);
     p.warnings.forEach(r.warn);
@@ -64,9 +65,9 @@ export function validateTextures(lib) {
 export function validateTerrainTypes(tt, lib) {
   const r = report();
   checkHeader(r, tt, 'gothic-terrain-types');
-  const textureIds = new Set((lib?.textures ?? []).map((t) => t.id));
+  const textureIds = new Set(terrainTextureList({ textures: lib?.textures ?? [] }).map((t) => t.id));
   const texRef = (id, at) => {
-    if (!textureIds.has(id)) r.err(`${at}: unknown texture "${id}"`);
+    if (!textureIds.has(id)) r.err(`${at}: unknown terrain texture "${id}" (object/water textures can't be used on the terrain)`);
   };
   const typeIds = checkIds(r, tt.types, 'types');
   if ((tt.types ?? []).length > LIMITS.types) r.err(`too many terrain types (max ${LIMITS.types})`);
@@ -146,6 +147,12 @@ export function validateWorld(world, tt) {
     }
     if (!isNum(a.edge) || a.edge < 0) r.err(`${at}: edge must be >= 0`);
     checkDetail(r, a.detail, at);
+    if (a.water !== undefined) {
+      const w = a.water;
+      if (!isNum(w?.height)) r.err(`${at}: water.height must be a number`);
+      if (w?.waves !== undefined && !(isNum(w.waves) && w.waves >= 0 && w.waves <= 1)) r.err(`${at}: water.waves must be 0..1`);
+      if (isNum(w?.height) && (a.heights ?? []).every((p) => isPoint(p, 3) && p[2] >= w.height)) r.warn(`${at}: all height points are at or above the water height: the lake will only show where neighbours dip below it`);
+    }
   }
 
   for (const l of world.lines ?? []) {
@@ -156,6 +163,13 @@ export function validateWorld(world, tt) {
     if (!isNum(l.edge) || l.edge < 0) r.err(`${at}: edge must be >= 0`);
     if (!isNum(l.flatten) || l.flatten < 0 || l.flatten > 1) r.err(`${at}: flatten must be 0..1`);
     if (!isNum(l.carve)) r.err(`${at}: carve must be a number`);
+    if (l.water !== undefined) {
+      const w = l.water;
+      if (!(isNum(w?.depth) && w.depth > 0)) r.err(`${at}: water.depth must be > 0`);
+      if (!(isNum(w?.speed) && w.speed >= 0)) r.err(`${at}: water.speed must be >= 0`);
+      if (w?.reverse !== undefined && typeof w.reverse !== 'boolean') r.err(`${at}: water.reverse must be true or false`);
+      if (isNum(w?.depth) && isNum(l.carve) && w.depth > l.carve) r.warn(`${at}: water depth ${w.depth} m is more than carve ${l.carve} m: the river can spill over its banks`);
+    }
   }
 
   for (const c of world.caves ?? []) {

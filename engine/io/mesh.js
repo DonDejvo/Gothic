@@ -16,6 +16,10 @@ export const Semantic = Object.freeze({
   layers: 7,
   /** objects: texture layer, wind weight, ambient occlusion, flags (see gen/models/meshBuilder.js) */
   objectExtra: 8,
+  /** water: flow speed in m/s along +v (float32) */
+  waterSpeed: 9,
+  /** water: foam, waves, 1 = river, 0 (unorm8x4) */
+  waterParams: 10,
 });
 
 /** Index = format code in the file; value = WebGPU vertex format name. */

@@ -1,6 +1,6 @@
 // Draws all selected quadtree squares with ONE instanced draw call (two when cave entrances are in view).
 //
-// Mesh: a single 33x33 vertex grid (+ a skirt ring), created once. Each vertex only stores its
+// Mesh: a single 33x33 vertex grid, created once (no skirts: cracks are closed in the shader). Each vertex only stores its
 // grid coordinate; the vertex shader turns it into a world position using the square's corner and
 // size (the instance data) and reads the height from the heightmap texture.
 //
@@ -193,17 +193,17 @@ export class TerrainPass {
   }
 
   /**
-   * Grid coordinates from -1 to 33. The outer ring (-1 and 33) is the skirt: the shader clamps
-   * it onto the edge and pushes it down. Triangle winding is counter-clockwise seen from above,
-   * and the skirt walls come out facing outward, so back-face culling works for both.
+   * Grid coordinates 0..32 (33 x 33 vertices). Triangle winding is counter-clockwise seen from above.
+   * Cracks between squares of different sizes are closed in the vertex shader (in-between edge vertices
+   * snap onto a coarser neighbor's vertices), not hidden with skirts.
    */
   buildGrid() {
-    const n = GRID_CELLS + 3; // vertices per side including the skirt ring
+    const n = GRID_CELLS + 1;
     const verts = new Int16Array(n * n * 2);
     for (let j = 0; j < n; j++) {
       for (let i = 0; i < n; i++) {
-        verts[(j * n + i) * 2] = i - 1;
-        verts[(j * n + i) * 2 + 1] = j - 1;
+        verts[(j * n + i) * 2] = i;
+        verts[(j * n + i) * 2 + 1] = j;
       }
     }
     const quads = n - 1;

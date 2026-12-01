@@ -111,6 +111,19 @@ export const SCHEMAS = {
       bumpiness: num(4, 0, 20, 0.5),
     },
   },
+  water: {
+    version: 2,
+    about: 'Water surface detail for lakes and rivers (tiles): ripple normals + a foam pattern (stored in the roughness channel). Use "use": "water".',
+    params: {
+      seed,
+      ripples: num(8, 2, 24, 1),
+      choppiness: num(0.4, 0, 1),
+      bubbles: num(14, 4, 40, 1),
+      foamColor: color('#e8ece6'),
+      colorVariation: num(0.05, 0, 0.5),
+      bumpiness: num(16, 0, 20, 0.5), // ripples are gentle slopes: they need a strong normal map
+    },
+  },
   rings: {
     version: 1,
     about: 'Cut wood seen end-on (stump tops, log ends): growth rings, drying cracks, bark rim.',

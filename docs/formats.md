@@ -48,8 +48,8 @@ one texture, a selection, or only the stale ones (see Manifest).
 |---|---|
 | `size` | Texture width = height in pixels (power of two). |
 | `group` | Category, used by the UI (`grass`, `forest`, `dirt`, `path`, `mud`, `sand`, `gravel`, `rock`, `bark`, `cards`). |
-| `use` | Optional. `"terrain"` (default): terrain and cave textures; the splat map's texture indices count only these, in file order. `"object"`: only models use it (bark, cards, cut wood); not loaded into the terrain arrays. |
-| `generator` | `grass`, `soil`, `stones`, `rock` (tiling ground/rock), `bark` (tiling, u = around the trunk, v = along it), `rings` (cut wood end, a disc), `card` (alpha cut-out: needle tufts, leaf clusters, fern, reeds, grass, flowers; attach point = bottom middle, does not tile). Each defines its own `params`. |
+| `use` | Optional. `"terrain"` (default): terrain and cave textures; the splat map's texture indices count only these, in file order (max 32). `"object"`: only models use it (bark, cards, cut wood). `"water"`: the lake/river surface detail (generator `water`). Object and water textures are not loaded into the terrain arrays and don't count toward the 32. |
+| `generator` | `grass`, `soil`, `stones`, `rock` (tiling ground/rock), `bark` (tiling, u = around the trunk, v = along it), `rings` (cut wood end, a disc), `card` (alpha cut-out: needle tufts, leaf clusters, fern, reeds, grass, flowers; attach point = bottom middle, does not tile), `water` (tiling: ripple heights -> normal map; B of the normal image = FOAM PATTERN 0..1 instead of roughness; RGB of the albedo = foam color). Each defines its own `params`. |
 | `params.seed` | Required for every generator. |
 | `params.*` | Defined (name, range, default) in `gen/materials/schemas.js`. Missing params use the default; the texture lab shows them all. |
 
@@ -101,7 +101,7 @@ more textures from the library and adds its own small-scale height detail.
 | `variationScale` | Size in meters of the patches of that noise pattern (30 = patches roughly 30 m across). |
 | `detail.amplitude` | Height of the small bumps added on top of the interpolated height, in meters. Rock: large; path: ~0. |
 | `detail.scale` | Size of those bumps in meters. |
-| `scatter` | Optional. Objects placed on this type by "Build geometry": `[{ "model": "pine", "density": 8, "scale": [0.7, 1.3], "maxSlope": 35 }]`. `model` = a model group (entry id in `recipes/models.json`, e.g. `pine` = all its variants; each placed object gets one variant, picked by hash) or a single variant id, `density` = objects per 1000 m², `scale` = random range, `maxSlope` = degrees. Jittered grid (one candidate per cell), skipped on paths/rivers and outside areas of this type; see `gen/scatter/scatter.js`. |
+| `scatter` | Optional. Objects placed on this type by "Build Geometry": `[{ "model": "pine", "density": 8, "scale": [0.7, 1.3], "maxSlope": 35 }]`. `model` = a model group (entry id in `recipes/models.json`, e.g. `pine` = all its variants; each placed object gets one variant, picked by hash) or a single variant id, `density` = objects per 1000 m², `scale` = random range, `maxSlope` = degrees. Jittered grid (one candidate per cell), skipped on paths/rivers and outside areas of this type; see `gen/scatter/scatter.js`. |
 | `slope` | On every terrain type, slopes steeper than `fromDeg` fade into `texture`, fully at `toDeg`. Cliffs get rock automatically. |
 
 ## 3. World map: `recipes/world.json`
@@ -145,6 +145,7 @@ An area is a polygon with a terrain type and height points.
 | `heights` | Height points `[x, z, height]`, at least 1. Should lie inside the polygon. |
 | `edge` | Width in meters of the blend zone at the border with neighboring areas. Small = sharp step (a cliff), large = gentle slope. |
 | `detail` | Optional. Overrides the terrain type's `detail` for this area. |
+| `water` | Optional. A lake: `{ "height": 11, "waves": 0.35 }`. `height` = absolute height of the flat surface (the ground under it should be lower: put the area's height points below it). `waves` 0..1 = how rough the surface looks (lighting only, the surface stays flat). See `world/water`. |
 
 **Draw order:** areas later in the list are on top. A typical map starts with one big area covering
 the whole world (e.g. the mountains around a valley), then puts the valley and smaller areas over it.
@@ -201,6 +202,7 @@ Paths, roads, river beds: polylines drawn over areas.
 | `edge` | Blend width at each side, in meters. |
 | `flatten` | 0..1. How much the terrain is leveled across the line (1 = flat cross-section, like a real road). |
 | `carve` | Meters the line is lowered below the surrounding terrain (river beds, sunken paths). |
+| `water` | Optional. A river: `{ "depth": 2, "speed": 1.8, "reverse": false }`. `depth` = surface height above the bed (keep it below `carve`), `speed` = m/s (faster = rougher), flow from the first point to the last (`reverse: true` = the other way). See `world/water`. |
 
 Lines are applied after areas, in list order.
 
@@ -235,7 +237,7 @@ A cave is a graph: chambers connected by tunnels. Caves have no textures of thei
 | `entrances[]` | A tunnel from `node` up to the terrain surface at `at` = `[x, z]`, radius `r`. The terrain gets a hole there. |
 | `roughness` | Noise applied to the walls: `amplitude` in meters, `scale` = size of bumps in meters. |
 
-How a cave becomes a mesh (`gen/caves/`, world editor: "Build geometry"):
+How a cave becomes a mesh (`gen/caves/`, world editor: "Build Geometry"):
 1. Shapes: each chamber = sphere (bottom cut flat by `floor`: 0 round, 1 cut at 40 % of the radius
    below the center); each tunnel = tubes through `via`; each entrance = a tube from its chamber to
    3 m above the ground at `at`. Joined with a smooth minimum (1.5 m), plus `roughness` noise.
@@ -245,7 +247,7 @@ How a cave becomes a mesh (`gen/caves/`, world editor: "Build geometry"):
    reaches the surface gets a ceiling at ground level instead of an opening.
 3. Surface nets (CPU) -> triangles, normals pointing into the air; cut exactly at the ground surface.
 4. Hole mask: terrain points (1 m) where the field is air just below the surface, shrunk by 1 m.
-The mesh depends on the terrain, so the terrain and all caves are always built together ("Build geometry").
+The mesh depends on the terrain, so the terrain and all caves are always built together ("Build Geometry").
 Design tip: keep chambers several meters below the ground; let only entrance tubes reach the surface.
 
 ### 3.4 Lights (static, baked)
@@ -261,7 +263,7 @@ Design tip: keep chambers several meters below the ground; let only entrance tub
 | `intensity` | Brightness multiplier. |
 | `range` | No light beyond this distance (meters). |
 
-Static lights are baked in the world editor with "Bake lights" (no shadows yet): into the terrain light map
+Static lights are baked in the world editor with "Build Lighting" (no shadows yet): into the terrain light map
 (`world/lights.json`) and into the baked-light bytes of every cave mesh (the geometry stays as built).
 Falloff: `(1 - d²/range²)² / (1 + 0.02 d²)`, the same in `gen/lights/bake.js` and `common/lighting.wgsl`.
 
@@ -278,7 +280,7 @@ descendants together with an object (object mode). No cycles; deleting an object
 | `yFromParent` | Optional, default `true` when the object has a parent. `false` = y set by hand. Without a parent y is always set by hand. |
 | `yOffset` | Optional, meters above the parent. Missing = 1.75 for a light (0 when its parent is a cave: on the cave's center line), else 0. |
 
-The world editor sets y after every finished edit (not during a drag) and after Build geometry, parents before children:
+The world editor sets y after every finished edit (not during a drag) and after Build Geometry, parents before children:
 `y = parent height at the object's x, z + yOffset`, where the parent height is
 - cave: the closest point of the cave graph (chamber centers, tunnels through their bend points, entrance tubes), measured top-down;
 - light / player: the parent's y;
@@ -357,7 +359,7 @@ Texture layer indices in the splat map = position of the texture in `textures.js
 
 ### `world/layers.json`
 
-Written by the world editor's Build geometry, so the game knows what each splat layer index means
+Written by the world editor's Build Geometry, so the game knows what each splat layer index means
 without reading recipes:
 
 ```json
@@ -403,7 +405,7 @@ Semantics: `0` position, `1` normal, `2` uv, `3` color, `4` sky visibility, `5` 
 Formats: `0` float32x3, `1` float32x2, `2` float32, `3` unorm8x4, `4` snorm8x4, `5` float32x4, `6` float16x2, `7` float16x4
 (names match WebGPU vertex formats).
 
-Semantic `8` = object extra (see below). Format `8` = uint8x4.
+Semantic `8` = object extra (see below), `9` = water flow speed (float32), `10` = water params (unorm8x4). Format `8` = uint8x4.
 
 Models have ONE mesh (`models/<id>.mesh`, full detail) + an impostor for far away (no low-poly levels; user decision).
 
@@ -452,7 +454,8 @@ Exports (model lab "Export selected"):
     "impostor": { "color": "models/pine.impostor.color.png", "normal": "models/pine.impostor.normal.png", "views": 2, "width": 256, "height": 128,
                   "sphere": [-0.28, 9.92, 0.17, 12.23] } } ] }
 ```
-`sphere` = bounding sphere at scale 1 (center xyz, radius): used by the GPU occlusion test. `impostor.sphere` = the sphere the
+`sphere` = bounding sphere at scale 1 (center xyz, radius): its center is where the impostor distance is measured from
+(the occlusion test uses the tighter box from `bounds`). `impostor.sphere` = the sphere the
 group's pictures were taken of (the impostor quad's center and size). `bounds` = mesh box.
 `shading`: `opaque` (uv-mapped), `cutout` (has alpha-tested cards; drawn after the opaque ones), `triplanar` (rocks).
 Recipe input hashed per variant: generator, params (with its seed), impostorFrom, the impostor bake version and the object texture layer list
@@ -460,7 +463,7 @@ Recipe input hashed per variant: generator, params (with its seed), impostorFrom
 
 ### `world/objects.json` + `world/objects.bin`
 
-Placed objects, written by "Build geometry" (scatter rules; hand-placed objects later).
+Placed objects, written by "Build Geometry" (scatter rules; hand-placed objects later).
 ```json
 { "format": "gothic-objects", "version": 1, "count": 11942, "floatsPerObject": 8, "models": ["pine_1", "pine_2", "..."] }
 ```
@@ -469,7 +472,7 @@ scale, model index (into `models`), 0, 0. The game builds the BVH from these at 
 
 ### `world/caves.json`
 
-Written by the world editor (Build geometry; Bake lights rewrites the meshes' baked light); the game reads only this file and the meshes.
+Written by the world editor (Build Geometry; Build Lighting rewrites the meshes' baked light); the game reads only this file and the meshes.
 
 ```json
 {
@@ -504,6 +507,51 @@ A cave whose mesh file is missing is skipped by the game, including its hole.
 Copy of the player start (see 3.6), written by the world editor when the recipe is saved. Without it the
 game starts above the map center.
 
+### `world/water.json` + `world/water.mesh`
+
+All water of the world (lakes + rivers) in ONE mesh, drawn with one draw call (`engine/render/waterPass.js`,
+`engine/shaders/water.wgsl`). Made by Build Geometry (`gen/water/water.js`), after the terrain.
+
+```json
+{ "format": "gothic-water", "version": 1, "mesh": "world/water.mesh", "texture": "water", "textureSize": 512, "lakes": 1, "rivers": 1, "triangles": 7498 }
+```
+
+`mesh` is null when the world has no water. `texture` = id of the texture lab texture (`use: "water"`) for the ripples and foam.
+
+Vertex = 28 bytes, world space: position float32x3 + uv float32x2 (meters; lakes: world x, z; rivers: across,
+along the flow in "texture meters": the 3D distance, but on a fall each meter counts 1/4, so the pattern is
+stretched into streaks) + flow speed float32 (texture meters/s along +v; lakes 0) + params unorm8x4
+(foam 0..1, waves 0..1, 255 = river / 0 = lake, fall 0..1 = falling sheet). Indices 16 or 32 bit, triangles
+sorted by height, lowest first. The game blends water AND writes depth: the depth keeps a nearer water surface
+in front of a farther one from every side (a river behind the top of its waterfall, seen from in front of the
+fall); the sort makes higher water (a river seen from above) blend over the lower fall behind it.
+Triangles are drawn from both sides.
+
+How the surfaces are made:
+- **Lake** (area with `water`): 4 m grid cells at `water.height`, kept up to `edge / 2 + 2` m outside the polygon
+  (the area border is the middle of its blend zone, so the shore can lie outside it). A cell is dropped when the
+  ground is above the water everywhere in it. The rest of the overlap is hidden under the ground (depth test):
+  that is the shoreline.
+- **River** (line with `water`): a ribbon every 2 m along the line, level across, half width =
+  `width / 2 + edge + 0.5` m. Surface = bed height at the centre + `depth`, never above the lower bank top
+  (ground at `width / 2 + edge` on each side) - 0.2 m, smoothed over ±6 m, never rising in the flow direction,
+  and always at least min(0.5 m, depth / 2) above the bed (else the smoothing pulls it into the rock at a brink).
+- **Waterfall**: where the river surface drops more steeply than ~15°..35° (e.g. crossing into a lower area),
+  `fall` goes 0 -> 1 (opaque falling sheet, 3x faster). Foam = the fall, fading in over 8 m above the brink and out
+  over 30 m below it (the churned pool), so calm water never jumps to full foam.
+  On a fall the sheet is fitted to the gorge: each side ends where the rock rises above the water (the walls of
+  the carved slot), and the sheet is pushed 1.5 m forward, off the rock face behind it.
+
+Under water: the game looks up the surface above the camera on the CPU (`engine/world/waterSurface.js`, falls
+excluded, not inside caves) and sets `frame.water`; the shared fog then becomes thick murky green
+(`fog.wgsl` underwaterFog), the sky is water color, and the surface seen from below shows the sky only in a
+window straight up (elsewhere it mirrors the water).
+
+Shading (cheap, no extra render pass): drawn after everything opaque and the sky, blended (premultiplied alpha),
+writes depth (nearer water hides farther water). How much of the ground shows through fades with the water crossed (depth from the heightmap
+texture / view steepness); Fresnel (Schlick: 2% reflection looking straight down, 100% looking flat across) mixes
+in the sky + sun glint; foam on waterfalls, fast water and shores.
+
 ### `world/lights.json`
 
 Terrain light map of the static lights, as patches (like the cave holes):
@@ -536,7 +584,7 @@ Tracks what was generated from which recipe, so tools know what is stale.
 
 - Key = `<kind>:<id>` (`texture:...`, `world:geometry`, `world:lights`, `world:player`).
   The world editor has two steps over the whole world: `world:geometry` = terrain + every cave mesh
-  ("Build geometry"), `world:lights` = terrain light map + baked light in every cave mesh ("Bake lights";
+  ("Build Geometry"), `world:lights` = terrain light map + baked light in every cave mesh ("Build Lighting";
   its recipe input includes the geometry's hash, so rebuilding the geometry makes the lights stale).
 - `recipeHash` = hash of everything the asset was generated from: its recipe entry, plus the inputs
   it depends on (the world geometry depends on all areas, lines, caves and the terrain types).

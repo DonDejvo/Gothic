@@ -6,7 +6,7 @@ import { emptyManifest, isStale, recipeHash, recordAsset } from '@engine/io/mani
 import { encodeGridFromFloat, gridHeader, gridToFloat32, loadGrid } from '@engine/io/grid.js';
 import { Heightmap } from '@engine/world/heightmap.js';
 import { TerrainGenerator } from '@gen/terrain/generator.js';
-import { TERRAIN_GENERATOR, prepareTerrain, terrainLayers, terrainRecipeInput } from '@gen/terrain/prepare.js';
+import { TERRAIN_GENERATOR, prepareTerrain, terrainLayers, terrainRecipeInput, terrainTextureList } from '@gen/terrain/prepare.js';
 import { loadTerrainSurface } from '@engine/render/terrainSurface.js';
 import { validateWorld } from '@gen/recipes/validate.js';
 import { prettyJson } from '@gen/recipes/format.js';
@@ -17,6 +17,8 @@ import { encodeMesh, parseMesh } from '@engine/io/mesh.js';
 import { bakeTerrain, bakeVertices, LIGHTMAP_SPACING } from '@gen/lights/bake.js';
 import { scatterObjects, SCATTER_GENERATOR } from '@gen/scatter/scatter.js';
 import { loadObjects } from '@engine/io/objects.js';
+import { loadWater } from '@engine/io/water.js';
+import { buildWater, WATER_GENERATOR } from '@gen/water/water.js';
 import { edit, emit, store } from './store.js';
 import { alignToParents, terrainAt } from './parentHeight.js';
 import { MapView } from './map.js';
@@ -24,6 +26,7 @@ import { setupPanels } from './panels.js';
 import { View3D } from './view3d.js';
 import { makeShade } from './shade.js';
 import * as geometry from './geometry.js';
+import { bindSaveShortcut } from '@ui/shortcuts.js';
 
 const SIZE = 2049;
 const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
@@ -78,6 +81,7 @@ async function main() {
   await loadExistingTerrain();
   await loadExistingCaves();
   await showObjects();
+  await showWater();
   await loadExistingLights();
   updateStatus();
   emit('world');
@@ -86,11 +90,12 @@ async function main() {
 // ---------------------------------------------------------------- build geometry / bake lights
 //
 // Two steps, each over the whole world:
-//   Build geometry: terrain (heightmap + splat) and every cave mesh -> content/assets (no light in the caves yet)
+//   Build geometry: terrain (heightmap + splat), every cave mesh, scattered objects, water -> content/assets
+//                   (no light in the caves yet)
 //   Bake lights:    every static light into the terrain light map and into every cave mesh
 // Badges in the top bar say which one is out of date.
 
-const GEOMETRY_GENERATOR = `${TERRAIN_GENERATOR}+${CAVE_GENERATOR}+${SCATTER_GENERATOR}`;
+const GEOMETRY_GENERATOR = `${TERRAIN_GENERATOR}+${CAVE_GENERATOR}+${SCATTER_GENERATOR}+${WATER_GENERATOR}`;
 const LIGHTS_GENERATOR = 'lights@2';
 
 /** Everything the geometry depends on. */
@@ -117,7 +122,7 @@ function lightsStatus() {
 /** Caves are textured like the terrain above them; they also need the terrain's slope rule for walls. */
 function caveLayers() {
   const slope = store.types.slope;
-  return { slope: Math.max(0, store.textures.textures.findIndex((t) => t.id === slope.texture)), slopeFrom: slope.fromDeg, slopeTo: slope.toDeg };
+  return { slope: Math.max(0, terrainTextureList(store.textures).findIndex((t) => t.id === slope.texture)), slopeFrom: slope.fromDeg, slopeTo: slope.toDeg };
 }
 
 /** caves.json stores a hole mask patch as base64 text */
@@ -180,6 +185,18 @@ async function buildGeometry() {
   files.push('world/objects.json', 'world/objects.bin');
   await showObjects();
 
+  // water: lakes (areas) + rivers (lines) -> one mesh, on the final ground
+  setInfo('Building water…');
+  const water = buildWater(store.world, groundAt);
+  if (water.mesh) {
+    await saveFile('assets/world/water.mesh', new Uint8Array(encodeMesh(water.mesh)));
+    files.push('world/water.mesh');
+  }
+  const waterInfo = { format: 'gothic-water', version: 1, mesh: water.mesh ? 'world/water.mesh' : null, texture: 'water', textureSize: store.textures.size, lakes: water.lakes, rivers: water.rivers, triangles: water.triangles };
+  await saveFile('assets/world/water.json', JSON.stringify(waterInfo, null, 2) + '\n');
+  files.push('world/water.json');
+  await showWater();
+
   const manifest = await loadJsonOr('/assets/manifest.json', emptyManifest());
   for (const key of Object.keys(manifest.assets)) if (key === 'world:terrain' || key === 'world:heightmap' || key.startsWith('cave:')) delete manifest.assets[key]; // older per-step entries
   recordAsset(manifest, 'world:geometry', { files, recipeInput: geometryRecipeInput(), generator: GEOMETRY_GENERATOR });
@@ -188,13 +205,13 @@ async function buildGeometry() {
   emit('terrain');
   const caves = info.caves.length;
   const objectText = Object.entries(scattered.perModel).map(([id, n]) => `${n} ${id}`).join(', ') || 'none';
-  setInfo(`Built the terrain (heights ${lo.toFixed(1)}..${hi.toFixed(1)} m), ${caves} cave(s) (${triangles} triangles) and ${scattered.count} objects (${objectText}) in ${((performance.now() - t0) / 1000).toFixed(1)} s.${caves || (store.world.lights ?? []).length ? ' Now Bake lights.' : ''}`);
+  setInfo(`Built the terrain (heights ${lo.toFixed(1)}..${hi.toFixed(1)} m), ${caves} cave(s) (${triangles} triangles), ${scattered.count} objects (${objectText}) and water (${water.lakes} lake(s), ${water.rivers} river(s), ${water.triangles} triangles) in ${((performance.now() - t0) / 1000).toFixed(1)} s.${caves || (store.world.lights ?? []).length ? ' Now Build Lighting.' : ''}`);
 }
 
 /** Bake lights: every static light into the terrain light map and into every cave mesh. */
 async function bakeLights() {
-  if (!app.manifest.assets['world:geometry'] || !store.terrain) throw new Error('Build geometry first.');
-  if (geometryStatus() === 'stale') throw new Error('The geometry is out of date (the map changed): Build geometry first, then bake.');
+  if (!app.manifest.assets['world:geometry'] || !store.terrain) throw new Error('Build Geometry first.');
+  if (geometryStatus() === 'stale') throw new Error('The geometry is out of date (the map changed): Build Geometry first, then Build Lighting.');
   await saveRecipe();
   const t0 = performance.now();
   const lights = store.world.lights ?? [];
@@ -217,7 +234,7 @@ async function bakeLights() {
   for (const c of info?.caves ?? []) {
     setInfo(`Baking lights into cave ${c.id}…`);
     const bytes = await loadBytes(`/assets/${c.mesh}`);
-    if (!bytes) throw new Error(`${c.mesh} is missing: Build geometry again.`);
+    if (!bytes) throw new Error(`${c.mesh} is missing: Build Geometry again.`);
     const mesh = parseMesh(bytes.buffer.slice(0));
     bakeVertices(mesh, lights, CAVE_BAKED_OFFSET);
     await saveFile(`assets/${c.mesh}`, new Uint8Array(encodeMesh(mesh)));
@@ -261,6 +278,14 @@ async function showObjects() {
   }
 }
 
+async function showWater() {
+  try {
+    app.view3d.setWater(await loadWater(app.view3d.gpu.device));
+  } catch (err) {
+    console.warn('water not shown:', err);
+  }
+}
+
 async function loadExistingLights() {
   const info = await loadJsonOr('/assets/world/lights.json', null);
   if (info) app.view3d.setBakedLight(info.patches.map((p) => ({ ...p, data: base64ToBytes(p.data) })));
@@ -285,7 +310,7 @@ async function loadExistingTerrain() {
     setTerrain(gridToFloat32(hGrid), splat);
     setInfo('Showing the built terrain.');
   } catch {
-    setInfo('Nothing built yet: press Build geometry.');
+    setInfo('Nothing built yet: press Build Geometry.');
   }
 }
 
@@ -299,6 +324,7 @@ function setTerrain(heights, splat) {
 // ---------------------------------------------------------------- toolbar
 
 function setupToolbar() {
+  bindSaveShortcut($('save'));
   $('save').onclick = () => run(saveRecipe);
   $('build').onclick = () => run(buildGeometry);
   $('bake').onclick = () => run(bakeLights);
@@ -310,7 +336,7 @@ function setupToolbar() {
     playing = false;
     $('map').hidden = false;
     $('view3d').hidden = true;
-    play.textContent = '▶';
+    play.textContent = '▶ Play';
     play.classList.remove('stop');
     app.view3d.hide();
     app.map.resize();
@@ -318,16 +344,16 @@ function setupToolbar() {
   };
   play.onclick = () => {
     if (playing) return stop();
-    if (!store.terrain) return setHint('Build geometry first.');
+    if (!store.terrain) return setHint('Build Geometry first.');
     playing = true;
     $('map').hidden = true;
     $('view3d').hidden = false;
-    play.textContent = '■';
+    play.textContent = '■ Stop';
     play.classList.add('stop');
     const start = store.world.players?.[0];
     if (start) app.view3d.play(start.p, start.yaw ?? 0);
     else app.view3d.show(app.map.view.cx, app.map.view.cz);
-    setHint(`${start ? 'Playing from the player start.' : 'No player start: add one (Player start, + new). Flying from the map center.'} Click to capture the mouse, WASD to fly, Shift = fast, Esc frees the mouse, ■ stops.`);
+    setHint(`${start ? 'Playing from the player start.' : 'No Player Start: add one (+ Add > Player start). Flying from the map center.'} Click to capture the mouse, WASD to fly, Shift = fast, Esc releases the mouse, ■ Stop returns to the map.`);
   };
 
   const modeButtons = [...document.querySelectorAll('#sel-modes button')];
@@ -397,11 +423,10 @@ function updateStatus() {
   const geo = geometryStatus();
   const lit = lightsStatus();
   const cls = (st) => (st === 'built' || st === 'baked' ? 'ok' : st === 'stale' ? 'stale' : 'missing');
-  $('badges').replaceChildren(
-    badge(unsaved ? 'unsaved' : 'saved', unsaved ? 'modified' : 'ok'),
-    badge(`geometry ${geo}`, cls(geo)),
-    badge(`lights ${lit}`, cls(lit)),
-  );
+  const text = (st) => ({ built: 'Up to date', baked: 'Up to date', stale: 'Needs rebuild' })[st] ?? 'Not built';
+  $('save').textContent = unsaved ? 'Save*' : 'Save';
+  $('save').classList.toggle('primary', unsaved);
+  $('badges').replaceChildren(badge(`Geometry: ${text(geo)}`, cls(geo)), badge(`Lighting: ${text(lit)}`, cls(lit)));
   /** @type {HTMLButtonElement} */ ($('build')).classList.toggle('primary', geo !== 'built');
   /** @type {HTMLButtonElement} */ ($('bake')).classList.toggle('primary', geo === 'built' && lit !== 'baked');
 }

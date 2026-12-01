@@ -11,10 +11,14 @@ import { formatTexturesJson } from '@gen/recipes/format.js';
 import { h } from '@ui/dom.js';
 import { loadJson, loadJsonOr, saveFile } from '@ui/files.js';
 import { MODES, Preview } from './preview.js';
+import { bindSaveShortcut } from '@ui/shortcuts.js';
+import { selectAllRow } from '@ui/selectAll.js';
 
 const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 
 const state = {
+  /** @type {ReturnType<typeof selectAllRow> | null} "Select all" row at the top of the list */
+  selectAll: null,
   /** the recipe file being edited */
   lib: /** @type {any} */ (null),
   /** recipe hash of each entry as last saved, to show "unsaved" */
@@ -151,9 +155,9 @@ function refreshBadges(id) {
   const row = state.rows.get(id);
   if (!entry || !row) return;
   const s = statusOf(entry);
-  const label = { ok: 'exported', stale: 'stale', missing: 'not exported' }[s.exported];
+  const label = { ok: 'Up to date', stale: 'Outdated', missing: 'Not exported' }[s.exported];
   row.badges.replaceChildren(h('span', { class: `badge ${s.exported}` }, label));
-  if (s.unsaved) row.badges.append(h('span', { class: 'badge modified' }, 'unsaved'));
+  if (s.unsaved) row.badges.append(h('span', { class: 'badge modified' }, 'Modified'));
 }
 
 function refreshAllBadges() {
@@ -170,7 +174,8 @@ function setStatus(text, isError = false) {
 
 function buildList() {
   const list = $('list');
-  list.replaceChildren();
+  state.selectAll = selectAllRow((all) => setSelection(all ? state.lib.textures.map((t) => t.id) : []));
+  list.replaceChildren(state.selectAll.el);
   state.rows.clear();
   let group = '';
   for (const t of state.lib.textures) {
@@ -216,7 +221,8 @@ function setSelection(ids) {
 function updateExportButton() {
   const n = state.selected.size;
   const btn = /** @type {HTMLButtonElement} */ ($('export'));
-  btn.textContent = `Export selected (${n})`;
+  btn.textContent = `Export Selected (${n})`;
+  state.selectAll?.update(n, state.lib.textures.length);
   btn.disabled = n === 0 || state.busy;
 }
 
@@ -311,17 +317,15 @@ function field(key, def, value, onChange) {
 // ---------------------------------------------------------------- toolbar: select / save / export
 
 function buildToolbar() {
-  $('sel-all').onclick = () => setSelection(state.lib.textures.map((t) => t.id));
-  $('sel-none').onclick = () => setSelection([]);
-  $('sel-stale').onclick = () => setSelection(state.lib.textures.filter((t) => statusOf(t).exported !== 'ok').map((t) => t.id));
 
   $('size').onchange = (e) => {
     state.lib.size = Number(/** @type {HTMLSelectElement} */ (e.target).value);
     for (const t of state.lib.textures) regenerate(t.id, true);
     refreshAllBadges();
-    setStatus(`Size changed to ${state.lib.size}: every texture is now stale until exported again.`);
+    setStatus(`Size changed to ${state.lib.size}: every texture is now outdated until exported again.`);
   };
 
+  bindSaveShortcut($('save'));
   $('save').onclick = () => run(async () => {
     await saveRecipe();
     setStatus('Recipe saved: content/recipes/textures.json');

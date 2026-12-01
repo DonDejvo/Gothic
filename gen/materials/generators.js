@@ -1,6 +1,6 @@
 // Runs texture generators on the GPU.
 //
-//   generator shader (grass/soil/stones/rock/bark/card/rings) -> surface buffer (albedo + height) + roughness
+//   generator shader (grass/soil/stones/rock/bark/card/rings/water) -> surface buffer (albedo + height) + roughness
 //                                          (+ coverage buffer for cards)
 //   finish shader                             -> texture A (albedo, height; cards: alpha) + texture B (normal, roughness, AO)
 //
@@ -15,6 +15,7 @@ import finish from './shaders/finish.wgsl?raw';
 import bark from './shaders/bark.wgsl?raw';
 import card from './shaders/card.wgsl?raw';
 import rings from './shaders/rings.wgsl?raw';
+import water from './shaders/water.wgsl?raw';
 import { ALPHA_GENERATORS, BARK_STYLES, CARD_SHAPES, DEBRIS, hexToRgb, resolveParams } from './schemas.js';
 
 /** Shader + how its parameters go into the P[0..3] uniform slots (must match the shader comments). */
@@ -42,6 +43,10 @@ const GENERATORS = {
   card: {
     source: card,
     pack: (p) => [...hexToRgb(p.baseColor), p.colorVariation, p.count, p.size, p.spread, p.bend, ...hexToRgb(p.stemColor), p.dryness, ...hexToRgb(p.accentColor), CARD_SHAPES.indexOf(p.shape)],
+  },
+  water: {
+    source: water,
+    pack: (p) => [...hexToRgb(p.foamColor), p.ripples, p.choppiness, p.bubbles, p.colorVariation, 0],
   },
   rings: {
     source: rings,

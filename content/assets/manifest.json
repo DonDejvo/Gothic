@@ -161,9 +161,9 @@
         "caves/cave_hill.mesh",
         "caves/cave_1.mesh"
       ],
-      "recipeHash": "b3d44592067c3f27",
+      "recipeHash": "140175b321207df5",
       "generator": "lights@2",
-      "time": "2026-12-01T01:29:54.137Z"
+      "time": "2026-12-01T16:17:12.515Z"
     },
     "world:geometry": {
       "files": [
@@ -176,19 +176,21 @@
         "caves/cave_hill.mesh",
         "caves/cave_1.mesh",
         "world/objects.json",
-        "world/objects.bin"
+        "world/objects.bin",
+        "world/water.mesh",
+        "world/water.json"
       ],
-      "recipeHash": "c77263257a917202",
-      "generator": "terrain@4+cave@8+scatter@1",
-      "time": "2026-12-01T01:29:53.994Z"
+      "recipeHash": "28dcff139611c6be",
+      "generator": "terrain@5+cave@8+scatter@2+water@4",
+      "time": "2026-12-01T16:17:10.473Z"
     },
     "world:player": {
       "files": [
         "world/player.json"
       ],
-      "recipeHash": "07f6681dfc558171",
+      "recipeHash": "2db50fe1b0cfcb4a",
       "generator": "player@1",
-      "time": "2026-12-01T01:29:54.018Z"
+      "time": "2026-12-01T16:17:13.812Z"
     },
     "texture:bark_pine": {
       "files": [
@@ -295,8 +297,8 @@
         "textures/card_grass_meadow.normal.png"
       ],
       "recipeHash": "ced7ca17cb5268f3",
-      "generator": "card@1",
-      "time": "2026-12-01T00:05:32.044Z"
+      "generator": "card@2",
+      "time": "2026-12-01T14:36:44.723Z"
     },
     "texture:card_grass_dry": {
       "files": [
@@ -304,8 +306,8 @@
         "textures/card_grass_dry.normal.png"
       ],
       "recipeHash": "fa2943e4d2ba95c5",
-      "generator": "card@1",
-      "time": "2026-12-01T00:05:32.089Z"
+      "generator": "card@2",
+      "time": "2026-12-01T14:36:44.769Z"
     },
     "texture:card_grass_forest": {
       "files": [
@@ -313,8 +315,8 @@
         "textures/card_grass_forest.normal.png"
       ],
       "recipeHash": "5f9e396563ae54dc",
-      "generator": "card@1",
-      "time": "2026-12-01T00:05:32.127Z"
+      "generator": "card@2",
+      "time": "2026-12-01T14:36:44.808Z"
     },
     "texture:card_flowers": {
       "files": [
@@ -322,8 +324,8 @@
         "textures/card_flowers.normal.png"
       ],
       "recipeHash": "72eb862c2a491eba",
-      "generator": "card@1",
-      "time": "2026-12-01T00:05:32.164Z"
+      "generator": "card@2",
+      "time": "2026-12-01T14:36:44.846Z"
     },
     "model:pine_1": {
       "files": [
@@ -764,6 +766,15 @@
       "recipeHash": "8032d4576a3ee732",
       "generator": "model-plant@2",
       "time": "2026-12-01T01:29:49.029Z"
+    },
+    "texture:water": {
+      "files": [
+        "textures/water.albedo.png",
+        "textures/water.normal.png"
+      ],
+      "recipeHash": "44ce48730c3f3961",
+      "generator": "water@2",
+      "time": "2026-12-01T14:41:38.902Z"
     }
   }
 }

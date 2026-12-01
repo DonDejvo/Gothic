@@ -7,6 +7,7 @@ import { edit, find, listOf, select, selected, setTool, store, uniqueId } from '
 import { deleteActive, selectWhole } from './map.js';
 import { allObjects, modeSet, objectKey, withDescendants } from './geometry.js';
 import { HAS_HEIGHT, anchorOf, currentOffset, followsParent, heightParent, offsetOf, terrainAt } from './parentHeight.js';
+import { LAKE_DEFAULTS, RIVER_DEFAULTS } from '@gen/water/water.js';
 
 /** Every object kind: name in the UI + what "+ Add" says about it. */
 const KINDS = [
@@ -233,7 +234,7 @@ function lightProps(l, ctx) {
     field('color', h('input', { type: 'color', value: l.color, onchange: (e) => edit(() => (l.color = e.target.value)) })),
     field('intensity', num(l.intensity, (v) => edit(() => (l.intensity = Math.max(0, v))), { step: 0.1 })),
     field('range (m)', num(l.range, (v) => edit(() => (l.range = Math.max(0.5, v))), { step: 0.5 }), 'no light beyond this distance'),
-    h('p', { class: 'dim' }, 'Static light: baked into the terrain light map and the cave meshes (no shadows yet). Bake lights (top bar) to update the game.'),
+    h('p', { class: 'dim' }, 'Static light: baked into the terrain light map and the cave meshes (no shadows yet). Build Lighting (top bar) to update the game.'),
   ];
 }
 
@@ -415,6 +416,7 @@ function areaProps(a, ctx) {
       h('button', { class: 'small', disabled: i === list.length - 1, onclick: () => move(1), title: 'draw later (on top)' }, '▼'),
     ),
     detailFields(a),
+    waterFields(a, 'area'),
     h('h3', null, 'Height points'),
     h(
       'table',
@@ -463,6 +465,48 @@ function detailFields(o) {
   );
 }
 
+/**
+ * Water on an area (lake: flat surface at a height) or a line (river: follows the bed, flows).
+ * Built with everything else by Build geometry (gen/water/water.js).
+ */
+function waterFields(o, kind) {
+  const on = !!o.water;
+  const w = o.water;
+  const lake = kind === 'area';
+  const set = (k, v) => edit(() => (o.water[k] = v));
+  const defaults = () =>
+    lake
+      ? { ...LAKE_DEFAULTS, height: Math.round(Math.max(...o.heights.map((p) => p[2])) + 1) } // just above the highest height point
+      : { ...RIVER_DEFAULTS };
+  return h(
+    'div',
+    { class: 'sub' },
+    field(
+      lake ? 'water (lake)' : 'water (river)',
+      h('input', { type: 'checkbox', checked: on, onchange: (e) => edit(() => (e.target.checked ? (o.water = defaults()) : delete o.water)) }),
+      lake
+        ? 'a flat water surface over the area; it reaches a bit past the border, the ground hides the rest (= the shore)'
+        : 'water along the line, following its bed downhill; steep drops become waterfalls',
+    ),
+    on && lake ? field('water height (m)', num(w.height, (v) => set('height', v), { step: 0.1 }), 'absolute height of the surface; the ground under it should be lower') : null,
+    on && lake ? field('waves 0..1', num(w.waves, (v) => set('waves', Math.min(1, Math.max(0, v))), { step: 0.05 }), '0 = calm mirror, 1 = windy (only the lighting moves, the surface stays flat)') : null,
+    on && !lake ? field('depth (m)', num(w.depth, (v) => set('depth', Math.max(0.1, v)), { step: 0.1 }), 'water surface above the river bed (keep it below carve, so the banks hold it)') : null,
+    on && !lake ? field('speed (m/s)', num(w.speed, (v) => set('speed', Math.max(0, v)), { step: 0.1 }), 'how fast the surface flows; faster = rougher') : null,
+    on && !lake
+      ? field(
+          'flow direction',
+          h(
+            'select',
+            { onchange: (e) => set('reverse', e.target.value === 'reverse') },
+            h('option', { value: 'forward', selected: !w.reverse }, 'first point → last'),
+            h('option', { value: 'reverse', selected: !!w.reverse }, 'last point → first'),
+          ),
+          'arrows on the map show it',
+        )
+      : null,
+  );
+}
+
 function lineProps(l, ctx) {
   statusFn = ctx.onStatus;
   return [
@@ -472,6 +516,7 @@ function lineProps(l, ctx) {
     field('edge (m)', num(l.edge, (v) => edit(() => (l.edge = Math.max(0, v))), { step: 0.5 }), 'blend width on each side'),
     field('flatten 0..1', num(l.flatten, (v) => edit(() => (l.flatten = Math.min(1, Math.max(0, v)))), { step: 0.1 }), '1 = level across, like a road'),
     field('carve (m)', num(l.carve, (v) => edit(() => (l.carve = v)), { step: 0.1 }), 'how deep the line is sunk into the ground'),
+    waterFields(l, 'line'),
     h('p', { class: 'dim' }, `${l.points.length} points. Double-click the line to add a point.`),
   ];
 }
@@ -566,6 +611,6 @@ function caveProps(c, ctx) {
         ),
       ),
     ),
-    h('p', { class: 'dim' }, 'Chamber height (y) is absolute, in meters. The mesh needs the terrain (entrance height, cut at the surface): Build geometry (top bar) makes the mesh. Look at it with ▶: fly into the entrance.'),
+    h('p', { class: 'dim' }, 'Chamber height (y) is absolute, in meters. The mesh needs the terrain (entrance height, cut at the surface): Build Geometry (top bar) makes the mesh. Look at it with ▶ Play: fly into the entrance.'),
   ];
 }

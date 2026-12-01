@@ -57,6 +57,14 @@ export class View3D {
     this.renderer.objects.setObjects(objects?.placed ?? new Float32Array(0), objects?.models ?? []);
   }
 
+  /** Water ({ mesh, surface } from engine/io/water.js, or null = none). */
+  setWater(water) {
+    this.water = water;
+    if (!this.renderer) return;
+    if (water) this.renderer.water.setSurface(water.surface);
+    this.renderer.water.setMesh(water?.mesh ?? null);
+  }
+
   /** Ids of the caves shown. */
   caveIds() {
     return [...this.pendingCaves.keys()];
@@ -101,6 +109,7 @@ export class View3D {
       this.renderer.setHoles(this.holes);
       this.renderer.setBakedLight(this.baked);
       if (this.objects) this.setObjects(this.objects);
+      if (this.water) this.setWater(this.water);
     } else this.renderer.setHeightmap(heightmap, splat);
     this.quadtree = new TerrainQuadtree(heightmap, { rootSize: 2048, minSize: 32 });
   }

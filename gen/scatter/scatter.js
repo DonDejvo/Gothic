@@ -5,17 +5,18 @@
 // For every rule a jittered grid: cells of sqrt(1000 / density) meters, one candidate per cell at a
 // random spot inside it (so objects are spread evenly, never in clumps or rows). A candidate is kept when
 //  - the topmost area there has the rule's terrain type (later areas are drawn on top, like the terrain),
-//  - it is not on a path / river (line width / 2 + 1 m),
+//  - it is not on a path / river (line width / 2 + 1 m) and not under a lake's water,
 //  - the ground is not steeper than maxSlope.
 // Every cell uses its own hash (cell x, cell z, seed), so the result doesn't depend on the order of
 // anything and the same recipe always gives the same placement.
 
 import { hash2 } from '../../engine/math/rng.js';
 import { distanceToSegment, pointInPolygon } from '../../engine/math/polygon.js';
+import { underLake } from '../water/water.js';
 
 /** Floats per placed object: x, y, z, yaw (radians), scale, model index, 0, 0. */
 export const OBJECT_FLOATS = 8;
-export const SCATTER_GENERATOR = 'scatter@1';
+export const SCATTER_GENERATOR = 'scatter@2'; // 2: nothing under lake water
 
 /**
  * @param {any} world        world.json
@@ -39,6 +40,7 @@ export function scatterObjects(world, terrainTypes, models, ground) {
   const areas = world.areas ?? [];
   const lines = (world.lines ?? []).map((l) => ({ ...l, box: boxOf(l.points, l.width / 2 + 1) }));
   const areaBoxes = areas.map((a) => boxOf(a.polygon, 0));
+  const lakes = areas.filter((a) => a.water);
 
   /** terrain type of the topmost area containing (x, z), or null */
   const typeAt = (x, z) => {
@@ -90,7 +92,9 @@ export function scatterObjects(world, terrainTypes, models, ground) {
             const scale = smin + (smax - smin) * hash2(cx, cz, seed + 2);
             const yaw = hash2(cx, cz, seed + 3) * Math.PI * 2;
             const model = choices[Math.floor(hash2(cx, cz, seed + 4) * choices.length) % choices.length];
-            const y = ground.sample(x, z) - 0.15 * scale; // sink a little so nothing floats on slopes
+            const g = ground.sample(x, z);
+            if (underLake(lakes, x, z, g)) continue;
+            const y = g - 0.15 * scale; // sink a little so nothing floats on slopes
             out.push(round2(x), round2(y), round2(z), round3(yaw), round3(scale), model, 0, 0);
             perModel[rule.model] = (perModel[rule.model] ?? 0) + 1;
           }

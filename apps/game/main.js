@@ -2,6 +2,7 @@ import { GpuUnsupportedError, initGpu } from '@engine/gpu/device.js';
 import { loadGrid } from '@engine/io/grid.js';
 import { parseMesh } from '@engine/io/mesh.js';
 import { loadObjects } from '@engine/io/objects.js';
+import { loadWater } from '@engine/io/water.js';
 import { base64ToBytes } from '@engine/io/base64.js';
 import { Heightmap } from '@engine/world/heightmap.js';
 import { TerrainQuadtree } from '@engine/world/quadtree.js';
@@ -66,6 +67,11 @@ async function main() {
     if (objects.impostors) renderer.objects.setImpostors(objects.impostors);
     renderer.objects.setObjects(objects.placed, objects.models);
   }
+  const water = await loadWater(gpu.device);
+  if (water) {
+    renderer.water.setSurface(water.surface);
+    renderer.water.setMesh(water.mesh);
+  }
 
   const camera = new Camera();
   const start = await loadPlayerStart();
@@ -114,6 +120,10 @@ async function main() {
     renderer.frame.update(camera, time, overlay.settings);
     renderer.frame.setLights(torch.lights(camera.position));
     renderer.objects.settings.occlusion = overlay.settings.occlusion;
+    renderer.objects.settings.showBvh = overlay.settings.showBvh;
+    renderer.objects.settings.showObjectBoxes = overlay.settings.showObjectBoxes;
+    renderer.showHizLevel = overlay.settings.showHiz ? overlay.settings.hizLevel : -1;
+    renderer.near = camera.near;
     renderer.render(planes, planeCount, { cullObjects: !overlay.settings.freezeCulling });
 
     map.visible = overlay.settings.showMap;
@@ -121,26 +131,34 @@ async function main() {
 
     const p = camera.position;
     overlay.update(performance.now() - t0, {
-      resolution: `${canvas.width}×${canvas.height}`,
-      'draw calls': renderer.drawCalls,
-      squares: `${squareCount} (${renderer.terrain.holeSquares} with holes)`,
-      caves: `${renderer.caves.drawn}/${caves.length} drawn`,
-      objects: objectStats(renderer.objects),
-      textures: surface.missing.length ? `${surface.missing.length} missing (color shown)` : 'ok',
-      visited: quadtree.stats.visited,
-      culled: quadtree.stats.culled,
-      triangles: `${((squareCount * renderer.terrain.indexCount) / 3 / 1000).toFixed(0)}k`,
-      position: `${p[0].toFixed(0)}, ${p[1].toFixed(0)}, ${p[2].toFixed(0)}`,
-      ground: `${(p[1] - heightmap.sample(p[0], p[2])).toFixed(1)} m above`,
+      Resolution: `${canvas.width}×${canvas.height}`,
+      'Draw calls': renderer.drawCalls,
+      'Terrain tiles': `${squareCount} drawn (${renderer.terrain.holeSquares} with cave holes), ${quadtree.stats.culled} frustum culled`,
+      'Terrain tris': `${((squareCount * renderer.terrain.indexCount) / 3 / 1000).toFixed(0)}k`,
+      Caves: `${renderer.caves.drawn} / ${caves.length} drawn`,
+      Water: renderer.water.mesh ? `${renderer.water.mesh.count / 3} tris, ${renderer.water.drawn ? 'drawn' : 'frustum culled'}` : 'none',
+      ...objectStats(renderer.objects),
+      Textures: surface.missing.length ? `${surface.missing.length} missing (shown as flat color)` : 'all loaded',
+      'Camera position': `${p[0].toFixed(0)}, ${p[1].toFixed(0)}, ${p[2].toFixed(0)}`,
+      'Above ground': `${(p[1] - heightmap.sample(p[0], p[2])).toFixed(1)} m`,
     });
   });
 }
 
-/** Objects: all / in the view frustum (CPU, BVH) / not hidden (GPU, Hi-Z) per LOD, for the debug overlay. */
+/**
+ * Objects, step by step (numbers from the GPU arrive a few times per second):
+ *   world -> frustum culled (CPU, BVH) -> occluded (GPU, Hi-Z) -> drawn as mesh / impostor
+ */
 function objectStats(objects) {
-  if (!objects.count) return 'none';
+  if (!objects.count) return { Objects: 'none' };
   const s = objects.stats;
-  return `${objects.count} all, ${objects.candidateCount} in view, ${s.visible} not hidden (${s.perLevel[0]} mesh, ${s.perLevel[1]} impostor)`;
+  const drawn = s.perLevel[0] + s.perLevel[1];
+  return {
+    Objects: `${objects.count} total`,
+    '  Frustum culled': `${objects.count - s.candidates} (BVH, ${objects.bvh?.stats.visited ?? 0} nodes tested)`,
+    '  Occluded': `${s.candidates - drawn} (Hi-Z)`,
+    '  Visible': `${drawn} = ${s.perLevel[0]} meshes + ${s.perLevel[1]} impostors`,
+  };
 }
 
 /**

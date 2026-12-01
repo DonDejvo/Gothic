@@ -15,6 +15,8 @@ import { createShaderModule } from '../gpu/shaders.js';
 import { Bvh } from '../world/bvh.js';
 import { DEPTH_FORMAT } from './terrainPass.js';
 
+const MAX_DEBUG_NODES = 16384;
+
 export const SHADINGS = ['opaque', 'cutout', 'triplanar'];
 const IMPOSTOR = SHADINGS.length; // pipeline index of the impostors
 const LIST_SLOT = 256; // dynamic uniform offsets must be multiples of 256
@@ -44,7 +46,8 @@ export class ObjectPass {
     this.candidateCount = 0;
     /** debug numbers, refreshed a few times per second */
     this.stats = { candidates: 0, visible: 0, perLevel: [0, 0], drawn: 0 };
-    this.settings = { occlusion: true, lodScale: 1 };
+    this.settings = { occlusion: true, lodScale: 1, showBvh: false, showObjectBoxes: false };
+    this.bvhDebug = { boxes: new Float32Array(MAX_DEBUG_NODES * 8), count: 0 };
 
     const cullModule = createShaderModule(device, 'objectCull.wgsl');
     this.cullPipeline = device.createComputePipeline({ label: 'object cull', layout: 'auto', compute: { module: cullModule, entryPoint: 'cull' } });
@@ -124,6 +127,26 @@ export class ObjectPass {
         depthStencil,
       }),
     );
+    // debug boxes (line lists, 24 vertices = 12 edges per box, drawn without depth test)
+    const boxModule = createShaderModule(device, 'debugBoxes.wgsl');
+    const S = GPUShaderStage.VERTEX;
+    this.boxLayout = device.createBindGroupLayout({
+      label: 'debug boxes',
+      entries: [0, 1, 2, 3].map((binding) => ({ binding, visibility: S, buffer: { type: 'read-only-storage' } })),
+    });
+    const boxPipeline = (entryPoint) =>
+      device.createRenderPipeline({
+        label: `debug ${entryPoint}`,
+        layout: device.createPipelineLayout({ bindGroupLayouts: [frame.layout, this.boxLayout] }),
+        vertex: { module: boxModule, entryPoint },
+        fragment: { module: boxModule, entryPoint: 'fs', targets: [{ format: colorFormat }] },
+        primitive: { topology: 'line-list' },
+        depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: false, depthCompare: 'always' },
+      });
+    this.nodeBoxPipeline = boxPipeline('vsNodes');
+    this.objectBoxPipeline = boxPipeline('vsObjects');
+    this.nodeBoxBuffer = device.createBuffer({ label: 'bvh debug boxes', size: MAX_DEBUG_NODES * 32, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+
     // the impostor quad: 2 triangles from vertex_index 0..3 (no vertex buffer)
     this.quadIndex = device.createBuffer({ label: 'impostor quad', size: 12, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
     device.queue.writeBuffer(this.quadIndex, 0, new Uint16Array([0, 1, 2, 0, 2, 3]));
@@ -180,6 +203,12 @@ export class ObjectPass {
     }
     this.bvh = new Bvh(boxes);
     this.candidates = new Uint32Array(n);
+    // the same boxes in BVH order (= instance order): the occlusion test and the debug view use them; min xyz, 0, max xyz, 0
+    const slotBoxes = new Float32Array(n * 8);
+    for (let k = 0; k < n; k++) {
+      const b = this.bvh.order[k] * 6;
+      slotBoxes.set([boxes[b], boxes[b + 1], boxes[b + 2], 0, boxes[b + 3], boxes[b + 4], boxes[b + 5], 0], k * 8);
+    }
 
     // instances in BVH order (so a BVH slot = the instance index on the GPU)
     const data = new ArrayBuffer(n * 32);
@@ -222,6 +251,13 @@ export class ObjectPass {
     device.queue.writeBuffer(this.modelBuffer, 0, mdata);
     this.visible = storage(base * 4, 'visible objects');
     this.candidateBuffer = storage(n * 4, 'object candidates');
+    this.resultBuffer = storage(n * 4, 'object cull results');
+    this.objectBoxBuffer = storage(slotBoxes.byteLength, 'object debug boxes');
+    device.queue.writeBuffer(this.objectBoxBuffer, 0, slotBoxes);
+    this.boxGroup = device.createBindGroup({
+      layout: this.boxLayout,
+      entries: [this.nodeBoxBuffer, this.objectBoxBuffer, this.candidateBuffer, this.resultBuffer].map((buffer, binding) => ({ binding, resource: { buffer } })),
+    });
 
     // indirect draw arguments, one per model + one for all impostors:
     // index count, instance count (filled by the cull pass), 0, 0, 0
@@ -275,8 +311,10 @@ export class ObjectPass {
    */
   selectCandidates(planes, planeCount) {
     if (!this.bvh) return;
-    this.candidateCount = this.bvh.queryFrustum(planes, planeCount, this.candidates);
+    const debug = this.settings.showBvh ? this.bvhDebug : null;
+    this.candidateCount = this.bvh.queryFrustum(planes, planeCount, this.candidates, debug);
     this.device.queue.writeBuffer(this.candidateBuffer, 0, this.candidates, 0, this.candidateCount);
+    if (debug) this.device.queue.writeBuffer(this.nodeBoxBuffer, 0, debug.boxes, 0, debug.count * 8);
   }
 
   /**
@@ -307,6 +345,8 @@ export class ObjectPass {
           { binding: 4, resource: { buffer: this.args } },
           { binding: 5, resource: hiz.view },
           { binding: 6, resource: { buffer: this.cullParams } },
+          { binding: 7, resource: { buffer: this.resultBuffer } },
+          { binding: 8, resource: { buffer: this.objectBoxBuffer } }, // the BVH's per-object boxes, for the occlusion test
         ],
       });
     }
@@ -376,8 +416,31 @@ export class ObjectPass {
     return calls;
   }
 
+  /**
+   * Debug: BVH node boxes (green = fully inside the view, yellow = leaf on the view's edge, red = rejected)
+   * and the boxes of this frame's candidates (white = full mesh, blue = impostor, red = hidden by Hi-Z).
+   * @param {GPURenderPassEncoder} pass
+   */
+  drawDebug(pass) {
+    if (!this.count || !this.boxGroup) return 0;
+    let calls = 0;
+    pass.setBindGroup(1, this.boxGroup);
+    if (this.settings.showBvh && this.bvhDebug.count) {
+      pass.setPipeline(this.nodeBoxPipeline);
+      pass.draw(24, this.bvhDebug.count);
+      calls++;
+    }
+    if (this.settings.showObjectBoxes && this.candidateCount) {
+      pass.setPipeline(this.objectBoxPipeline);
+      pass.draw(24, this.candidateCount);
+      calls++;
+    }
+    return calls;
+  }
+
   destroy() {
-    for (const b of [this.instances, this.modelBuffer, this.visible, this.candidateBuffer, this.args, this.listInfo, this.readback]) b?.destroy();
+    for (const b of [this.instances, this.modelBuffer, this.visible, this.candidateBuffer, this.args, this.listInfo, this.readback, this.resultBuffer, this.objectBoxBuffer]) b?.destroy();
+    this.boxGroup = null;
     for (const d of this.draws ?? []) {
       if (!d.vertex) continue;
       d.vertex.destroy();
