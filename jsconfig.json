@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "target": "ES2022",
+    "checkJs": true,
+    "strict": false,
+    "noEmit": true,
+    "types": ["@webgpu/types", "vite/client"],
+    "baseUrl": ".",
+    "paths": {
+      "@engine/*": ["engine/*"],
+      "@gen/*": ["gen/*"],
+      "@ui/*": ["ui/*"],
+      "@content/*": ["content/*"]
+    }
+  },
+  "include": ["engine", "gen", "ui", "apps", "tools", "scripts", "tests"],
+  "exclude": ["node_modules", "dist"]
+}

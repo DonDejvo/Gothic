@@ -1,0 +1,1546 @@
+{
+  "format": "gothic-model-index",
+  "version": 3,
+  "models": [
+    {
+      "id": "pine_1",
+      "group": "pine",
+      "mesh": "models/pine_1.mesh",
+      "impostorFrom": 120,
+      "sphere": [
+        -0.281,
+        9.915,
+        0.173,
+        12.232
+      ],
+      "bounds": [
+        -5.036,
+        -0.401,
+        -4.366,
+        4.473,
+        20.232,
+        4.712
+      ],
+      "shading": "cutout",
+      "triangles": 4612,
+      "impostor": {
+        "color": "models/pine.impostor.color.png",
+        "normal": "models/pine.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          -0.281,
+          9.915,
+          0.173,
+          12.232
+        ]
+      }
+    },
+    {
+      "id": "pine_2",
+      "group": "pine",
+      "mesh": "models/pine_2.mesh",
+      "impostorFrom": 120,
+      "sphere": [
+        0.139,
+        10.108,
+        -0.503,
+        12.464
+      ],
+      "bounds": [
+        -4.608,
+        -0.401,
+        -5.233,
+        4.886,
+        20.617,
+        4.227
+      ],
+      "shading": "cutout",
+      "triangles": 5260,
+      "impostor": {
+        "color": "models/pine.impostor.color.png",
+        "normal": "models/pine.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          -0.281,
+          9.915,
+          0.173,
+          12.232
+        ]
+      }
+    },
+    {
+      "id": "pine_3",
+      "group": "pine",
+      "mesh": "models/pine_3.mesh",
+      "impostorFrom": 120,
+      "sphere": [
+        0.14,
+        10.055,
+        -0.778,
+        12.785
+      ],
+      "bounds": [
+        -4.999,
+        -0.403,
+        -6.039,
+        5.279,
+        20.514,
+        4.482
+      ],
+      "shading": "cutout",
+      "triangles": 5036,
+      "impostor": {
+        "color": "models/pine.impostor.color.png",
+        "normal": "models/pine.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          -0.281,
+          9.915,
+          0.173,
+          12.232
+        ]
+      }
+    },
+    {
+      "id": "pine_4",
+      "group": "pine",
+      "mesh": "models/pine_4.mesh",
+      "impostorFrom": 120,
+      "sphere": [
+        1.03,
+        10.015,
+        0.295,
+        12.874
+      ],
+      "bounds": [
+        -4.066,
+        -0.401,
+        -5.298,
+        6.126,
+        20.431,
+        5.889
+      ],
+      "shading": "cutout",
+      "triangles": 4752,
+      "impostor": {
+        "color": "models/pine.impostor.color.png",
+        "normal": "models/pine.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          -0.281,
+          9.915,
+          0.173,
+          12.232
+        ]
+      }
+    },
+    {
+      "id": "spruce_1",
+      "group": "spruce",
+      "mesh": "models/spruce_1.mesh",
+      "impostorFrom": 120,
+      "sphere": [
+        0.65,
+        6.872,
+        0.175,
+        11.22
+      ],
+      "bounds": [
+        -4.162,
+        -1.58,
+        -5.419,
+        5.462,
+        15.325,
+        5.769
+      ],
+      "shading": "cutout",
+      "triangles": 5424,
+      "impostor": {
+        "color": "models/spruce.impostor.color.png",
+        "normal": "models/spruce.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          0.65,
+          6.872,
+          0.175,
+          11.22
+        ]
+      }
+    },
+    {
+      "id": "spruce_2",
+      "group": "spruce",
+      "mesh": "models/spruce_2.mesh",
+      "impostorFrom": 120,
+      "sphere": [
+        -0.583,
+        6.825,
+        0.648,
+        11.043
+      ],
+      "bounds": [
+        -5.783,
+        -1.562,
+        -4.307,
+        4.617,
+        15.213,
+        5.602
+      ],
+      "shading": "cutout",
+      "triangles": 5340,
+      "impostor": {
+        "color": "models/spruce.impostor.color.png",
+        "normal": "models/spruce.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          0.65,
+          6.872,
+          0.175,
+          11.22
+        ]
+      }
+    },
+    {
+      "id": "spruce_3",
+      "group": "spruce",
+      "mesh": "models/spruce_3.mesh",
+      "impostorFrom": 120,
+      "sphere": [
+        0.34,
+        6.484,
+        0.438,
+        11.879
+      ],
+      "bounds": [
+        -5.169,
+        -2.077,
+        -5.684,
+        5.849,
+        15.044,
+        6.561
+      ],
+      "shading": "cutout",
+      "triangles": 5460,
+      "impostor": {
+        "color": "models/spruce.impostor.color.png",
+        "normal": "models/spruce.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          0.65,
+          6.872,
+          0.175,
+          11.22
+        ]
+      }
+    },
+    {
+      "id": "spruce_4",
+      "group": "spruce",
+      "mesh": "models/spruce_4.mesh",
+      "impostorFrom": 120,
+      "sphere": [
+        -0.127,
+        6.837,
+        0.496,
+        11.286
+      ],
+      "bounds": [
+        -5.048,
+        -1.489,
+        -5.32,
+        4.795,
+        15.162,
+        6.312
+      ],
+      "shading": "cutout",
+      "triangles": 5476,
+      "impostor": {
+        "color": "models/spruce.impostor.color.png",
+        "normal": "models/spruce.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          0.65,
+          6.872,
+          0.175,
+          11.22
+        ]
+      }
+    },
+    {
+      "id": "broadleaf_1",
+      "group": "broadleaf",
+      "mesh": "models/broadleaf_1.mesh",
+      "impostorFrom": 120,
+      "sphere": [
+        0.177,
+        7.285,
+        0.384,
+        10.854
+      ],
+      "bounds": [
+        -5.361,
+        -0.41,
+        -4.9,
+        5.716,
+        14.98,
+        5.669
+      ],
+      "shading": "cutout",
+      "triangles": 3932,
+      "impostor": {
+        "color": "models/broadleaf.impostor.color.png",
+        "normal": "models/broadleaf.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          0.177,
+          7.285,
+          0.384,
+          10.854
+        ]
+      }
+    },
+    {
+      "id": "broadleaf_2",
+      "group": "broadleaf",
+      "mesh": "models/broadleaf_2.mesh",
+      "impostorFrom": 120,
+      "sphere": [
+        1.015,
+        6.725,
+        0.276,
+        11.24
+      ],
+      "bounds": [
+        -5.24,
+        -0.412,
+        -5.745,
+        7.27,
+        13.863,
+        6.298
+      ],
+      "shading": "cutout",
+      "triangles": 3992,
+      "impostor": {
+        "color": "models/broadleaf.impostor.color.png",
+        "normal": "models/broadleaf.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          0.177,
+          7.285,
+          0.384,
+          10.854
+        ]
+      }
+    },
+    {
+      "id": "broadleaf_3",
+      "group": "broadleaf",
+      "mesh": "models/broadleaf_3.mesh",
+      "impostorFrom": 120,
+      "sphere": [
+        0.714,
+        7.208,
+        0.302,
+        10.518
+      ],
+      "bounds": [
+        -4.196,
+        -0.412,
+        -5.033,
+        5.623,
+        14.828,
+        5.638
+      ],
+      "shading": "cutout",
+      "triangles": 3504,
+      "impostor": {
+        "color": "models/broadleaf.impostor.color.png",
+        "normal": "models/broadleaf.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          0.177,
+          7.285,
+          0.384,
+          10.854
+        ]
+      }
+    },
+    {
+      "id": "birch_1",
+      "group": "birch",
+      "mesh": "models/birch_1.mesh",
+      "impostorFrom": 120,
+      "sphere": [
+        0.027,
+        7.184,
+        0.142,
+        9.226
+      ],
+      "bounds": [
+        -3.91,
+        -0.4,
+        -3.335,
+        3.963,
+        14.769,
+        3.619
+      ],
+      "shading": "cutout",
+      "triangles": 3008,
+      "impostor": {
+        "color": "models/birch.impostor.color.png",
+        "normal": "models/birch.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          0.027,
+          7.184,
+          0.142,
+          9.226
+        ]
+      }
+    },
+    {
+      "id": "birch_2",
+      "group": "birch",
+      "mesh": "models/birch_2.mesh",
+      "impostorFrom": 120,
+      "sphere": [
+        0.31,
+        7.151,
+        -0.197,
+        9.288
+      ],
+      "bounds": [
+        -3.71,
+        -0.401,
+        -3.81,
+        4.331,
+        14.704,
+        3.415
+      ],
+      "shading": "cutout",
+      "triangles": 3072,
+      "impostor": {
+        "color": "models/birch.impostor.color.png",
+        "normal": "models/birch.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          0.027,
+          7.184,
+          0.142,
+          9.226
+        ]
+      }
+    },
+    {
+      "id": "dead_tree_1",
+      "group": "dead_tree",
+      "mesh": "models/dead_tree_1.mesh",
+      "impostorFrom": 120,
+      "sphere": [
+        0.264,
+        5.879,
+        -0.012,
+        7.116
+      ],
+      "bounds": [
+        -1.599,
+        -0.407,
+        -2.778,
+        2.126,
+        12.166,
+        2.754
+      ],
+      "shading": "opaque",
+      "triangles": 1484,
+      "impostor": {
+        "color": "models/dead_tree.impostor.color.png",
+        "normal": "models/dead_tree.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          0.264,
+          5.879,
+          -0.012,
+          7.116
+        ]
+      }
+    },
+    {
+      "id": "dead_tree_2",
+      "group": "dead_tree",
+      "mesh": "models/dead_tree_2.mesh",
+      "impostorFrom": 120,
+      "sphere": [
+        0.415,
+        6.09,
+        0.495,
+        7.166
+      ],
+      "bounds": [
+        -1.869,
+        -0.406,
+        -1.487,
+        2.699,
+        12.586,
+        2.477
+      ],
+      "shading": "opaque",
+      "triangles": 1376,
+      "impostor": {
+        "color": "models/dead_tree.impostor.color.png",
+        "normal": "models/dead_tree.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          0.264,
+          5.879,
+          -0.012,
+          7.116
+        ]
+      }
+    },
+    {
+      "id": "dead_tree_3",
+      "group": "dead_tree",
+      "mesh": "models/dead_tree_3.mesh",
+      "impostorFrom": 120,
+      "sphere": [
+        0.72,
+        5.797,
+        -0.873,
+        6.663
+      ],
+      "bounds": [
+        -1.132,
+        -0.405,
+        -2.45,
+        2.571,
+        12,
+        0.705
+      ],
+      "shading": "opaque",
+      "triangles": 1268,
+      "impostor": {
+        "color": "models/dead_tree.impostor.color.png",
+        "normal": "models/dead_tree.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          0.264,
+          5.879,
+          -0.012,
+          7.116
+        ]
+      }
+    },
+    {
+      "id": "swamp_tree_1",
+      "group": "swamp_tree",
+      "mesh": "models/swamp_tree_1.mesh",
+      "impostorFrom": 120,
+      "sphere": [
+        0.735,
+        4.32,
+        0.538,
+        7.462
+      ],
+      "bounds": [
+        -2.93,
+        -0.42,
+        -3.911,
+        4.399,
+        9.06,
+        4.988
+      ],
+      "shading": "cutout",
+      "triangles": 1360,
+      "impostor": {
+        "color": "models/swamp_tree.impostor.color.png",
+        "normal": "models/swamp_tree.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          0.735,
+          4.32,
+          0.538,
+          7.462
+        ]
+      }
+    },
+    {
+      "id": "swamp_tree_2",
+      "group": "swamp_tree",
+      "mesh": "models/swamp_tree_2.mesh",
+      "impostorFrom": 120,
+      "sphere": [
+        0.233,
+        4.311,
+        -0.284,
+        7.373
+      ],
+      "bounds": [
+        -3.679,
+        -0.446,
+        -4.337,
+        4.146,
+        9.067,
+        3.769
+      ],
+      "shading": "cutout",
+      "triangles": 1300,
+      "impostor": {
+        "color": "models/swamp_tree.impostor.color.png",
+        "normal": "models/swamp_tree.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          0.735,
+          4.32,
+          0.538,
+          7.462
+        ]
+      }
+    },
+    {
+      "id": "stump_1",
+      "group": "stump",
+      "mesh": "models/stump_1.mesh",
+      "impostorFrom": 50,
+      "sphere": [
+        0.117,
+        0.111,
+        -0.019,
+        1.352
+      ],
+      "bounds": [
+        -0.745,
+        -0.388,
+        -0.934,
+        0.978,
+        0.611,
+        0.895
+      ],
+      "shading": "opaque",
+      "triangles": 228,
+      "impostor": {
+        "color": "models/stump.impostor.color.png",
+        "normal": "models/stump.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          0.117,
+          0.111,
+          -0.019,
+          1.352
+        ]
+      }
+    },
+    {
+      "id": "stump_2",
+      "group": "stump",
+      "mesh": "models/stump_2.mesh",
+      "impostorFrom": 50,
+      "sphere": [
+        0.011,
+        0.148,
+        -0.196,
+        1.517
+      ],
+      "bounds": [
+        -0.995,
+        -0.339,
+        -1.221,
+        1.018,
+        0.634,
+        0.829
+      ],
+      "shading": "opaque",
+      "triangles": 228,
+      "impostor": {
+        "color": "models/stump.impostor.color.png",
+        "normal": "models/stump.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          0.117,
+          0.111,
+          -0.019,
+          1.352
+        ]
+      }
+    },
+    {
+      "id": "stump_3",
+      "group": "stump",
+      "mesh": "models/stump_3.mesh",
+      "impostorFrom": 50,
+      "sphere": [
+        -0.002,
+        0.12,
+        -0.059,
+        1.389
+      ],
+      "bounds": [
+        -0.94,
+        -0.397,
+        -0.944,
+        0.936,
+        0.637,
+        0.825
+      ],
+      "shading": "opaque",
+      "triangles": 228,
+      "impostor": {
+        "color": "models/stump.impostor.color.png",
+        "normal": "models/stump.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          0.117,
+          0.111,
+          -0.019,
+          1.352
+        ]
+      }
+    },
+    {
+      "id": "log_1",
+      "group": "log",
+      "mesh": "models/log_1.mesh",
+      "impostorFrom": 50,
+      "sphere": [
+        -0.005,
+        0.474,
+        -0.251,
+        3.132
+      ],
+      "bounds": [
+        -3.037,
+        -0.083,
+        -0.8,
+        3.028,
+        1.032,
+        0.298
+      ],
+      "shading": "opaque",
+      "triangles": 232,
+      "impostor": {
+        "color": "models/log.impostor.color.png",
+        "normal": "models/log.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          -0.005,
+          0.474,
+          -0.251,
+          3.132
+        ]
+      }
+    },
+    {
+      "id": "log_2",
+      "group": "log",
+      "mesh": "models/log_2.mesh",
+      "impostorFrom": 50,
+      "sphere": [
+        0,
+        0.482,
+        -0.286,
+        3.102
+      ],
+      "bounds": [
+        -3,
+        -0.045,
+        -0.871,
+        3,
+        1.009,
+        0.3
+      ],
+      "shading": "opaque",
+      "triangles": 232,
+      "impostor": {
+        "color": "models/log.impostor.color.png",
+        "normal": "models/log.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          -0.005,
+          0.474,
+          -0.251,
+          3.132
+        ]
+      }
+    },
+    {
+      "id": "log_3",
+      "group": "log",
+      "mesh": "models/log_3.mesh",
+      "impostorFrom": 50,
+      "sphere": [
+        -0.004,
+        0.477,
+        -0.002,
+        3.157
+      ],
+      "bounds": [
+        -3.028,
+        -0.069,
+        -0.721,
+        3.021,
+        1.024,
+        0.717
+      ],
+      "shading": "opaque",
+      "triangles": 232,
+      "impostor": {
+        "color": "models/log.impostor.color.png",
+        "normal": "models/log.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          -0.005,
+          0.474,
+          -0.251,
+          3.132
+        ]
+      }
+    },
+    {
+      "id": "boulder_1",
+      "group": "boulder",
+      "mesh": "models/boulder_1.mesh",
+      "impostorFrom": 80,
+      "sphere": [
+        0.077,
+        0.497,
+        -0.013,
+        1.882
+      ],
+      "bounds": [
+        -1.336,
+        -0.107,
+        -1.099,
+        1.49,
+        1.102,
+        1.074
+      ],
+      "shading": "triplanar",
+      "triangles": 1280,
+      "impostor": {
+        "color": "models/boulder.impostor.color.png",
+        "normal": "models/boulder.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          0.077,
+          0.497,
+          -0.013,
+          1.882
+        ]
+      }
+    },
+    {
+      "id": "boulder_2",
+      "group": "boulder",
+      "mesh": "models/boulder_2.mesh",
+      "impostorFrom": 80,
+      "sphere": [
+        -0.096,
+        0.442,
+        -0.076,
+        1.91
+      ],
+      "bounds": [
+        -1.494,
+        -0.107,
+        -1.255,
+        1.303,
+        0.992,
+        1.102
+      ],
+      "shading": "triplanar",
+      "triangles": 1280,
+      "impostor": {
+        "color": "models/boulder.impostor.color.png",
+        "normal": "models/boulder.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          0.077,
+          0.497,
+          -0.013,
+          1.882
+        ]
+      }
+    },
+    {
+      "id": "boulder_3",
+      "group": "boulder",
+      "mesh": "models/boulder_3.mesh",
+      "impostorFrom": 80,
+      "sphere": [
+        0.006,
+        0.492,
+        0.002,
+        1.836
+      ],
+      "bounds": [
+        -1.296,
+        -0.107,
+        -1.146,
+        1.308,
+        1.091,
+        1.149
+      ],
+      "shading": "triplanar",
+      "triangles": 1280,
+      "impostor": {
+        "color": "models/boulder.impostor.color.png",
+        "normal": "models/boulder.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          0.077,
+          0.497,
+          -0.013,
+          1.882
+        ]
+      }
+    },
+    {
+      "id": "boulder_mossy_1",
+      "group": "boulder_mossy",
+      "mesh": "models/boulder_mossy_1.mesh",
+      "impostorFrom": 80,
+      "sphere": [
+        0.04,
+        0.51,
+        0.018,
+        2.233
+      ],
+      "bounds": [
+        -1.652,
+        -0.117,
+        -1.297,
+        1.733,
+        1.136,
+        1.333
+      ],
+      "shading": "triplanar",
+      "triangles": 1280,
+      "impostor": {
+        "color": "models/boulder_mossy.impostor.color.png",
+        "normal": "models/boulder_mossy.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          0.04,
+          0.51,
+          0.018,
+          2.233
+        ]
+      }
+    },
+    {
+      "id": "boulder_mossy_2",
+      "group": "boulder_mossy",
+      "mesh": "models/boulder_mossy_2.mesh",
+      "impostorFrom": 80,
+      "sphere": [
+        -0.086,
+        0.553,
+        -0.034,
+        2.301
+      ],
+      "bounds": [
+        -1.782,
+        -0.117,
+        -1.437,
+        1.61,
+        1.224,
+        1.37
+      ],
+      "shading": "triplanar",
+      "triangles": 1280,
+      "impostor": {
+        "color": "models/boulder_mossy.impostor.color.png",
+        "normal": "models/boulder_mossy.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          0.04,
+          0.51,
+          0.018,
+          2.233
+        ]
+      }
+    },
+    {
+      "id": "rock_slab_1",
+      "group": "rock_slab",
+      "mesh": "models/rock_slab_1.mesh",
+      "impostorFrom": 150,
+      "sphere": [
+        -0.018,
+        1.361,
+        0.018,
+        5.087
+      ],
+      "bounds": [
+        -4.015,
+        -0.3,
+        -2.655,
+        3.979,
+        3.023,
+        2.691
+      ],
+      "shading": "triplanar",
+      "triangles": 1280,
+      "impostor": {
+        "color": "models/rock_slab.impostor.color.png",
+        "normal": "models/rock_slab.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          -0.018,
+          1.361,
+          0.018,
+          5.087
+        ]
+      }
+    },
+    {
+      "id": "rock_slab_2",
+      "group": "rock_slab",
+      "mesh": "models/rock_slab_2.mesh",
+      "impostorFrom": 150,
+      "sphere": [
+        -0.23,
+        1.452,
+        0.047,
+        5.214
+      ],
+      "bounds": [
+        -4.228,
+        -0.3,
+        -2.806,
+        3.768,
+        3.203,
+        2.899
+      ],
+      "shading": "triplanar",
+      "triangles": 1280,
+      "impostor": {
+        "color": "models/rock_slab.impostor.color.png",
+        "normal": "models/rock_slab.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          -0.018,
+          1.361,
+          0.018,
+          5.087
+        ]
+      }
+    },
+    {
+      "id": "rock_slab_3",
+      "group": "rock_slab",
+      "mesh": "models/rock_slab_3.mesh",
+      "impostorFrom": 150,
+      "sphere": [
+        -0.011,
+        1.482,
+        -0.077,
+        5.311
+      ],
+      "bounds": [
+        -4.202,
+        -0.3,
+        -2.809,
+        4.181,
+        3.263,
+        2.654
+      ],
+      "shading": "triplanar",
+      "triangles": 1280,
+      "impostor": {
+        "color": "models/rock_slab.impostor.color.png",
+        "normal": "models/rock_slab.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          -0.018,
+          1.361,
+          0.018,
+          5.087
+        ]
+      }
+    },
+    {
+      "id": "rock_slab_4",
+      "group": "rock_slab",
+      "mesh": "models/rock_slab_4.mesh",
+      "impostorFrom": 150,
+      "sphere": [
+        0.076,
+        1.53,
+        0.055,
+        5.354
+      ],
+      "bounds": [
+        -4.209,
+        -0.3,
+        -2.582,
+        4.361,
+        3.361,
+        2.692
+      ],
+      "shading": "triplanar",
+      "triangles": 1280,
+      "impostor": {
+        "color": "models/rock_slab.impostor.color.png",
+        "normal": "models/rock_slab.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          -0.018,
+          1.361,
+          0.018,
+          5.087
+        ]
+      }
+    },
+    {
+      "id": "stones_1",
+      "group": "stones",
+      "mesh": "models/stones_1.mesh",
+      "impostorFrom": 40,
+      "sphere": [
+        -0.009,
+        0.121,
+        0.008,
+        0.513
+      ],
+      "bounds": [
+        -0.36,
+        -0.027,
+        -0.336,
+        0.342,
+        0.268,
+        0.352
+      ],
+      "shading": "triplanar",
+      "triangles": 320,
+      "impostor": {
+        "color": "models/stones.impostor.color.png",
+        "normal": "models/stones.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          -0.009,
+          0.121,
+          0.008,
+          0.513
+        ]
+      }
+    },
+    {
+      "id": "stones_2",
+      "group": "stones",
+      "mesh": "models/stones_2.mesh",
+      "impostorFrom": 40,
+      "sphere": [
+        -0.027,
+        0.131,
+        0.013,
+        0.514
+      ],
+      "bounds": [
+        -0.409,
+        -0.027,
+        -0.293,
+        0.355,
+        0.289,
+        0.319
+      ],
+      "shading": "triplanar",
+      "triangles": 320,
+      "impostor": {
+        "color": "models/stones.impostor.color.png",
+        "normal": "models/stones.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          -0.009,
+          0.121,
+          0.008,
+          0.513
+        ]
+      }
+    },
+    {
+      "id": "stones_3",
+      "group": "stones",
+      "mesh": "models/stones_3.mesh",
+      "impostorFrom": 40,
+      "sphere": [
+        0.032,
+        0.117,
+        -0.004,
+        0.512
+      ],
+      "bounds": [
+        -0.355,
+        -0.027,
+        -0.306,
+        0.42,
+        0.261,
+        0.298
+      ],
+      "shading": "triplanar",
+      "triangles": 320,
+      "impostor": {
+        "color": "models/stones.impostor.color.png",
+        "normal": "models/stones.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          -0.009,
+          0.121,
+          0.008,
+          0.513
+        ]
+      }
+    },
+    {
+      "id": "stones_4",
+      "group": "stones",
+      "mesh": "models/stones_4.mesh",
+      "impostorFrom": 40,
+      "sphere": [
+        -0.027,
+        0.111,
+        0.031,
+        0.501
+      ],
+      "bounds": [
+        -0.401,
+        -0.027,
+        -0.272,
+        0.347,
+        0.25,
+        0.333
+      ],
+      "shading": "triplanar",
+      "triangles": 320,
+      "impostor": {
+        "color": "models/stones.impostor.color.png",
+        "normal": "models/stones.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          -0.009,
+          0.121,
+          0.008,
+          0.513
+        ]
+      }
+    },
+    {
+      "id": "bush_1",
+      "group": "bush",
+      "mesh": "models/bush_1.mesh",
+      "impostorFrom": 40,
+      "sphere": [
+        -0.066,
+        1.156,
+        0.02,
+        2.321
+      ],
+      "bounds": [
+        -1.616,
+        0.131,
+        -1.371,
+        1.485,
+        2.182,
+        1.411
+      ],
+      "shading": "cutout",
+      "triangles": 88,
+      "impostor": {
+        "color": "models/bush.impostor.color.png",
+        "normal": "models/bush.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          -0.066,
+          1.156,
+          0.02,
+          2.321
+        ]
+      }
+    },
+    {
+      "id": "bush_2",
+      "group": "bush",
+      "mesh": "models/bush_2.mesh",
+      "impostorFrom": 40,
+      "sphere": [
+        0.074,
+        1.062,
+        0.091,
+        2.127
+      ],
+      "bounds": [
+        -1.248,
+        0.143,
+        -1.298,
+        1.396,
+        1.981,
+        1.48
+      ],
+      "shading": "cutout",
+      "triangles": 88,
+      "impostor": {
+        "color": "models/bush.impostor.color.png",
+        "normal": "models/bush.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          -0.066,
+          1.156,
+          0.02,
+          2.321
+        ]
+      }
+    },
+    {
+      "id": "bush_3",
+      "group": "bush",
+      "mesh": "models/bush_3.mesh",
+      "impostorFrom": 40,
+      "sphere": [
+        0.192,
+        0.988,
+        0.061,
+        1.995
+      ],
+      "bounds": [
+        -0.999,
+        0.142,
+        -1.299,
+        1.382,
+        1.833,
+        1.42
+      ],
+      "shading": "cutout",
+      "triangles": 88,
+      "impostor": {
+        "color": "models/bush.impostor.color.png",
+        "normal": "models/bush.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          -0.066,
+          1.156,
+          0.02,
+          2.321
+        ]
+      }
+    },
+    {
+      "id": "fern_1",
+      "group": "fern",
+      "mesh": "models/fern_1.mesh",
+      "impostorFrom": 40,
+      "sphere": [
+        0.068,
+        0.426,
+        0.029,
+        1.445
+      ],
+      "bounds": [
+        -0.893,
+        -0.05,
+        -0.94,
+        1.028,
+        0.903,
+        0.999
+      ],
+      "shading": "cutout",
+      "triangles": 36,
+      "impostor": {
+        "color": "models/fern.impostor.color.png",
+        "normal": "models/fern.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          0.068,
+          0.426,
+          0.029,
+          1.445
+        ]
+      }
+    },
+    {
+      "id": "fern_2",
+      "group": "fern",
+      "mesh": "models/fern_2.mesh",
+      "impostorFrom": 40,
+      "sphere": [
+        0.051,
+        0.4,
+        -0.015,
+        1.425
+      ],
+      "bounds": [
+        -0.9,
+        -0.05,
+        -0.975,
+        1.003,
+        0.85,
+        0.945
+      ],
+      "shading": "cutout",
+      "triangles": 36,
+      "impostor": {
+        "color": "models/fern.impostor.color.png",
+        "normal": "models/fern.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          0.068,
+          0.426,
+          0.029,
+          1.445
+        ]
+      }
+    },
+    {
+      "id": "reeds_1",
+      "group": "reeds",
+      "mesh": "models/reeds_1.mesh",
+      "impostorFrom": 40,
+      "sphere": [
+        0.117,
+        1.042,
+        -0.024,
+        1.426
+      ],
+      "bounds": [
+        -0.531,
+        -0.05,
+        -0.672,
+        0.766,
+        2.134,
+        0.625
+      ],
+      "shading": "cutout",
+      "triangles": 20,
+      "impostor": {
+        "color": "models/reeds.impostor.color.png",
+        "normal": "models/reeds.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          0.117,
+          1.042,
+          -0.024,
+          1.426
+        ]
+      }
+    },
+    {
+      "id": "reeds_2",
+      "group": "reeds",
+      "mesh": "models/reeds_2.mesh",
+      "impostorFrom": 40,
+      "sphere": [
+        -0.1,
+        1.059,
+        -0.144,
+        1.542
+      ],
+      "bounds": [
+        -0.883,
+        -0.05,
+        -0.876,
+        0.683,
+        2.167,
+        0.589
+      ],
+      "shading": "cutout",
+      "triangles": 20,
+      "impostor": {
+        "color": "models/reeds.impostor.color.png",
+        "normal": "models/reeds.impostor.normal.png",
+        "views": 2,
+        "width": 256,
+        "height": 128,
+        "sphere": [
+          0.117,
+          1.042,
+          -0.024,
+          1.426
+        ]
+      }
+    }
+  ]
+}

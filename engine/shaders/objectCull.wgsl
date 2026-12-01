@@ -1,0 +1,93 @@
+#include "common/frame.wgsl"
+#include "common/objects.wgsl"
+
+// One thread per candidate object (the CPU's BVH frustum walk picked the candidates).
+// 1. Occlusion: the object's bounding sphere -> a box -> its rectangle on screen + its nearest depth.
+//    Pick the Hi-Z level where the rectangle covers at most 2 x 2 texels; if the object's nearest depth
+//    is farther than the farthest depth stored there, something (terrain) is in front of all of it.
+// 2. Visible: closer than the model's impostor distance -> append to the model's mesh list (one draw per
+//    model); farther -> append to the ONE impostor list shared by all models (one draw for all impostors).
+//    Each append also counts the object in that draw's indirect arguments. The CPU never reads these counts (except the debug overlay, now and then).
+
+struct CullParams {
+  candidateCount: u32,
+  mipCount: u32,
+  occlusion: u32,     // 0 = skip the occlusion test (debug)
+  lodScale: f32,      // multiplies the LOD distances (debug)
+  screen: vec2f,      // render size in pixels
+  impostorBase: u32,  // start of the one shared impostor list in `visible`
+  impostorDraw: u32,  // its draw in `args` (after one mesh draw per model)
+}
+
+@group(1) @binding(0) var<storage, read> instances: array<Instance>;
+@group(1) @binding(1) var<storage, read> models: array<Model>;
+@group(1) @binding(2) var<storage, read> candidates: array<u32>;
+@group(1) @binding(3) var<storage, read_write> visible: array<u32>;
+@group(1) @binding(4) var<storage, read_write> args: array<atomic<u32>>; // 5 u32 per (model, LOD) draw
+@group(1) @binding(5) var hiz: texture_2d<f32>;
+@group(1) @binding(6) var<uniform> prm: CullParams;
+
+fn occluded(c: vec3f, r: f32) -> bool {
+  var lo = vec2f(1e9);
+  var hi = vec2f(-1e9);
+  var nearest = 0.0; // reversed Z: bigger = nearer
+  for (var k = 0u; k < 8u; k++) {
+    let corner = c + r * vec3f(select(-1.0, 1.0, (k & 1u) != 0u), select(-1.0, 1.0, (k & 2u) != 0u), select(-1.0, 1.0, (k & 4u) != 0u));
+    let clip = frame.viewProj * vec4f(corner, 1.0);
+    if (clip.w < 0.05) {
+      return false; // the box reaches behind the camera: keep it
+    }
+    let ndc = clip.xyz / clip.w;
+    lo = min(lo, ndc.xy);
+    hi = max(hi, ndc.xy);
+    nearest = max(nearest, ndc.z);
+  }
+  // NDC (y up) -> texture coordinates (y down)
+  let uv0 = clamp(vec2f(lo.x, -hi.y) * 0.5 + 0.5, vec2f(0.0), vec2f(1.0));
+  let uv1 = clamp(vec2f(hi.x, -lo.y) * 0.5 + 0.5, vec2f(0.0), vec2f(1.0));
+  let sizePx = (uv1 - uv0) * prm.screen;
+  // level 0 texels are 2 px: level l texels are 2^(l+1) px
+  var level = clamp(i32(ceil(log2(max(max(sizePx.x, sizePx.y), 1.0)))) - 1, 0, i32(prm.mipCount) - 1);
+  var t0: vec2u;
+  var t1: vec2u;
+  for (var tries = 0; tries < 2; tries++) {
+    let dims = vec2f(textureDimensions(hiz, level));
+    t0 = vec2u(min(uv0 * dims, dims - 1.0));
+    t1 = vec2u(min(uv1 * dims, dims - 1.0));
+    if (all(t1 - t0 <= vec2u(1u)) || level == i32(prm.mipCount) - 1) {
+      break;
+    }
+    level++;
+  }
+  var farthest = 1.0;
+  for (var y = t0.y; y <= t1.y; y++) {
+    for (var x = t0.x; x <= t1.x; x++) {
+      farthest = min(farthest, textureLoad(hiz, vec2u(x, y), level).r);
+    }
+  }
+  return nearest < farthest;
+}
+
+@compute @workgroup_size(64)
+fn cull(@builtin(global_invocation_id) gid: vec3u) {
+  let i = gid.x + gid.y * 65535u * 64u;
+  if (i >= prm.candidateCount) {
+    return;
+  }
+  let index = candidates[i];
+  let inst = instances[index];
+  let m = models[inst.model];
+  let c = inst.pos + rotateYaw(m.sphere.xyz * inst.scale, inst.yaw);
+  let r = m.sphere.w * inst.scale;
+  if (prm.occlusion != 0u && occluded(c, r)) {
+    return;
+  }
+  let d = distance(frame.camPos.xyz, c) / prm.lodScale;
+  if (d < m.lodDistances.x) {
+    let slot = atomicAdd(&args[inst.model * 5u + 1u], 1u);
+    visible[m.base + slot] = index;
+  } else {
+    let slot = atomicAdd(&args[prm.impostorDraw * 5u + 1u], 1u);
+    visible[prm.impostorBase + slot] = index;
+  }
+}

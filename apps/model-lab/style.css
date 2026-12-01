@@ -1,0 +1,26 @@
+.model-stage {
+  display: block;
+}
+#preview {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.row.model {
+  grid-template-columns: auto 1fr auto;
+}
+.tex-list {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.tex-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 0;
+}
+.field select {
+  min-width: 0;
+  width: 100%;
+}

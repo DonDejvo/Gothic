@@ -1,0 +1,545 @@
+# Content formats
+
+Everything the tools read and write. Two kinds of files:
+
+- **Recipes** (`content/recipes/*.json`): what you edit. Parameters, polygons, height points, cave graphs.
+  The source of truth. Small, human-readable, committed to git.
+- **Assets** (`content/assets/...`): what the generators produce from recipes and the game loads.
+  Binary data, images, meshes. Also committed (the game build must not need the tools).
+
+The dev server serves `content/` at the site root: `content/assets/world/heightmap.json`
+is fetched as `/assets/world/heightmap.json`.
+
+## Common rules
+
+- Units: meters. World coordinates: `x` grows east, `z` grows south, `y` is up.
+  On a top-down map, `x` is the column and `z` is the row (like image pixels, north at the top).
+- World size: 2048 x 2048 m, `x` and `z` in `[0, 2048]`.
+- All binary data is **little-endian**.
+- Every recipe has `"format"` (which kind of file) and `"version"` (integer, bumped on breaking changes).
+- Ids: lowercase letters, digits and `_`, unique within their file (`grass_meadow`, `cave_hill`).
+- **No hidden randomness.** Every generator takes an explicit `seed` from the recipe. Same recipe = same output, always.
+- Colors: `"#rrggbb"` strings, sRGB.
+
+---
+
+## 1. Texture library: `recipes/textures.json`
+
+The fixed list of every texture the game needs. The texture lab shows this list; you can regenerate
+one texture, a selection, or only the stale ones (see Manifest).
+
+```json
+{
+  "format": "gothic-textures",
+  "version": 1,
+  "size": 512,
+  "textures": [
+    {
+      "id": "grass_meadow",
+      "group": "grass",
+      "generator": "grass",
+      "params": { "seed": 101, "baseColor": "#5b7a34", "colorVariation": 0.15, "density": 0.8, "dryness": 0.15 }
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `size` | Texture width = height in pixels (power of two). |
+| `group` | Category, used by the UI (`grass`, `forest`, `dirt`, `path`, `mud`, `sand`, `gravel`, `rock`, `bark`, `cards`). |
+| `use` | Optional. `"terrain"` (default): terrain and cave textures; the splat map's texture indices count only these, in file order. `"object"`: only models use it (bark, cards, cut wood); not loaded into the terrain arrays. |
+| `generator` | `grass`, `soil`, `stones`, `rock` (tiling ground/rock), `bark` (tiling, u = around the trunk, v = along it), `rings` (cut wood end, a disc), `card` (alpha cut-out: needle tufts, leaf clusters, fern, reeds, grass, flowers; attach point = bottom middle, does not tile). Each defines its own `params`. |
+| `params.seed` | Required for every generator. |
+| `params.*` | Defined (name, range, default) in `gen/materials/schemas.js`. Missing params use the default; the texture lab shows them all. |
+
+Exported per texture (in `assets/textures/`), both 8-bit RGBA PNG, `size` x `size`:
+- `<id>.albedo.png`: RGB = base color, **sRGB-encoded** (use an `-srgb` texture format or convert);
+  A = height 0..1 (for height-based blending between textures).
+- `<id>.normal.png`: R = normal along +u, G = normal along +v (both stored as `n * 0.5 + 0.5`;
+  the up component is `sqrt(1 - R² - G²)`), B = roughness, A = ambient occlusion.
+  Laid on the terrain, +u = +x (east) and +v = +z (south).
+
+Cards (`card` generator): A of the albedo = coverage (0 = transparent, cut out with an alpha test) instead of height.
+
+Apart from cards, the alpha channels hold data, not transparency. PNGs are written with exact bytes (not through a
+canvas, which would multiply color by alpha). Load them with
+`createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })`.
+
+All textures except `card` and `rings` tile seamlessly (every noise wraps around the texture edge).
+
+Recipe input hashed for the manifest: `{ size, generator, params with defaults filled in }`.
+Changing `size`, any param, or a generator's version marks the texture stale.
+
+## 2. Terrain types: `recipes/terrain-types.json`
+
+Terrain types are what the world map uses (an area is "grass" or "rock"). Each type maps to one or
+more textures from the library and adds its own small-scale height detail.
+
+```json
+{
+  "format": "gothic-terrain-types",
+  "version": 1,
+  "types": [
+    {
+      "id": "grass",
+      "color": "#6a9a3a",
+      "textures": [["grass_meadow", 0.6], ["grass_lush", 0.4]],
+      "variationScale": 30,
+      "detail": { "amplitude": 0.8, "scale": 35 }
+    }
+  ],
+  "slope": { "texture": "rock_cliff", "fromDeg": 38, "toDeg": 50 }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `color` | Color of this type in the editor's map view. |
+| `textures` | `[textureId, weight]` pairs. Inside an area of this type, the textures are mixed by a noise pattern; weights say how much of each. |
+| `underground` | Optional. Id of the terrain type whose textures caves use below this type (e.g. grass -> `dirt`: nothing grassy underground). Default: the type itself. |
+| `variationScale` | Size in meters of the patches of that noise pattern (30 = patches roughly 30 m across). |
+| `detail.amplitude` | Height of the small bumps added on top of the interpolated height, in meters. Rock: large; path: ~0. |
+| `detail.scale` | Size of those bumps in meters. |
+| `scatter` | Optional. Objects placed on this type by "Build geometry": `[{ "model": "pine", "density": 8, "scale": [0.7, 1.3], "maxSlope": 35 }]`. `model` = a model group (entry id in `recipes/models.json`, e.g. `pine` = all its variants; each placed object gets one variant, picked by hash) or a single variant id, `density` = objects per 1000 m², `scale` = random range, `maxSlope` = degrees. Jittered grid (one candidate per cell), skipped on paths/rivers and outside areas of this type; see `gen/scatter/scatter.js`. |
+| `slope` | On every terrain type, slopes steeper than `fromDeg` fade into `texture`, fully at `toDeg`. Cliffs get rock automatically. |
+
+## 3. World map: `recipes/world.json`
+
+Describes the whole map (except cave interiors) with shapes, not pixels.
+
+```json
+{
+  "format": "gothic-world",
+  "version": 1,
+  "size": 2048,
+  "seed": 1,
+  "areas": [ ... ],
+  "lines": [ ... ],
+  "caves": [ ... ],
+  "lights": [ ... ],
+  "players": [ ... ],
+  "empties": [ ... ],
+  "collections": [ ... ]
+}
+```
+
+### 3.1 Areas
+
+An area is a polygon with a terrain type and height points.
+
+```json
+{
+  "id": "valley_floor",
+  "type": "grass",
+  "polygon": [[1744, 1024], [1533, 1533], [1024, 1744], [515, 1533]],
+  "heights": [[1024, 1024, 40], [1500, 1024, 55]],
+  "edge": 25,
+  "detail": { "amplitude": 0.5, "scale": 40 }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `polygon` | Corner points `[x, z]`, at least 3, in order (either direction), edges must not cross. |
+| `heights` | Height points `[x, z, height]`, at least 1. Should lie inside the polygon. |
+| `edge` | Width in meters of the blend zone at the border with neighboring areas. Small = sharp step (a cliff), large = gentle slope. |
+| `detail` | Optional. Overrides the terrain type's `detail` for this area. |
+
+**Draw order:** areas later in the list are on top. A typical map starts with one big area covering
+the whole world (e.g. the mountains around a valley), then puts the valley and smaller areas over it.
+
+**How the terrain is computed** (implemented in `gen/terrain/`; GPU passes in `shaders/terrain.wgsl`):
+
+1. **Height inside one area** (`heightModel.js`): a smooth surface passing exactly through all of
+   that area's height points, **clamped to the range of its points** (never higher than the highest
+   point, never lower than the lowest).
+   - 1 point = flat area at that height.
+   - 2 points (or several on one line) = a ramp along them, level across.
+   - 3+ points = thin-plate spline: the shape a thin metal sheet takes when bent to touch every point.
+   - Example: a meadow with points at 40 m in the middle and 55 m near the east edge
+     rises gently toward the east.
+   - Two height points closer than 0.5 m are an error.
+2. **Gaps** (land covered by no area): every area contributes with weight `1 / (d² + 1)`, where
+   `d` = distance to the area in meters. So areas don't have to touch.
+3. **Areas on top, in list order**: inside an area (deeper than `edge/2` from its border) the area
+   fully replaces whatever is below; across the border it blends over `edge` meters (half on each side).
+   - Example: a valley at 40 m with `edge: 10` next to a mountain at 200 m gives a steep 160 m wall.
+   - The same pair with `edge: 200` gives a long hillside.
+4. **Terrain type** is blended with exactly the same weights. It decides the textures and the detail bumps.
+5. **Lines** (in list order): `flatten` pulls the height toward the area height at the closest
+   point of the centre line (so a road is level across but follows the land along its length),
+   `carve` lowers it; the line's terrain type is painted with the same cover.
+6. **Detail bumps**: `amplitude * noise(position / scale)`, settings blended like the type.
+7. **Splat** (2 m grid): each terrain type picks among its textures with noise of size
+   `variationScale` (shares = weights, soft transitions); slopes steeper than `slope.fromDeg`..`toDeg`
+   fade to the slope texture; the two strongest textures are stored. Cave entrances set the hole byte.
+
+Limits (shader arrays): 128 areas, 16 terrain types, 32 textures.
+
+### 3.2 Lines
+
+Paths, roads, river beds: polylines drawn over areas.
+
+```json
+{
+  "id": "main_road",
+  "type": "path",
+  "points": [[1024, 1700], [1100, 1400], [1350, 1200]],
+  "width": 4,
+  "edge": 3,
+  "flatten": 1.0,
+  "carve": 0.3
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `type` | Terrain type painted along the line. |
+| `points` | `[x, z]` points, at least 2. The line follows the terrain height underneath. |
+| `width` | Full width in meters. |
+| `edge` | Blend width at each side, in meters. |
+| `flatten` | 0..1. How much the terrain is leveled across the line (1 = flat cross-section, like a real road). |
+| `carve` | Meters the line is lowered below the surrounding terrain (river beds, sunken paths). |
+
+Lines are applied after areas, in list order.
+
+### 3.3 Caves
+
+A cave is a graph: chambers connected by tunnels. Caves have no textures of their own: they look like the terrain above them (see `world/caves.json`).
+
+```json
+{
+  "id": "cave_hill",
+  "seed": 7,
+  "nodes": [
+    { "id": "entry", "p": [600, 70, 800], "r": 4 },
+    { "id": "hall",  "p": [650, 60, 820], "r": 9, "floor": 0.7 }
+  ],
+  "tunnels": [
+    { "from": "entry", "to": "hall", "r": 3, "via": [[625, 64, 805]] }
+  ],
+  "entrances": [
+    { "node": "entry", "at": [575, 800], "r": 3 }
+  ],
+  "roughness": { "amplitude": 0.8, "scale": 3 }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `nodes[].p` | Chamber center `[x, y, z]`, `y` = absolute height in meters. |
+| `nodes[].r` | Chamber radius in meters. |
+| `nodes[].floor` | Optional 0..1. How much the chamber bottom is flattened into a walkable floor. |
+| `tunnels[]` | Connects two nodes. `r` = tunnel radius. `via` = optional bend points `[x, y, z]`. |
+| `entrances[]` | A tunnel from `node` up to the terrain surface at `at` = `[x, z]`, radius `r`. The terrain gets a hole there. |
+| `roughness` | Noise applied to the walls: `amplitude` in meters, `scale` = size of bumps in meters. |
+
+How a cave becomes a mesh (`gen/caves/`, world editor: "Build geometry"):
+1. Shapes: each chamber = sphere (bottom cut flat by `floor`: 0 round, 1 cut at 40 % of the radius
+   below the center); each tunnel = tubes through `via`; each entrance = a tube from its chamber to
+   3 m above the ground at `at`. Joined with a smooth minimum (1.5 m), plus `roughness` noise.
+2. Density field on a 0.5 m grid (GPU): negative = air. Air exists only below the ground, except
+   inside entrance tubes: so an entrance opens wherever its tube meets the surface (a vertical shaft
+   gives a round hole, a tube running into a hillside a mouth on the slope), and a chamber that
+   reaches the surface gets a ceiling at ground level instead of an opening.
+3. Surface nets (CPU) -> triangles, normals pointing into the air; cut exactly at the ground surface.
+4. Hole mask: terrain points (1 m) where the field is air just below the surface, shrunk by 1 m.
+The mesh depends on the terrain, so the terrain and all caves are always built together ("Build geometry").
+Design tip: keep chambers several meters below the ground; let only entrance tubes reach the surface.
+
+### 3.4 Lights (static, baked)
+
+```json
+{ "id": "light_1", "p": [650, 53, 820], "color": "#ffa860", "intensity": 2, "range": 12, "parent": "cave_hill" }
+```
+
+| Field | Meaning |
+|---|---|
+| `p` | Position `[x, y, z]`, `y` = absolute height in meters. |
+| `color` | "#rrggbb" (sRGB, converted to linear for the lighting math). |
+| `intensity` | Brightness multiplier. |
+| `range` | No light beyond this distance (meters). |
+
+Static lights are baked in the world editor with "Bake lights" (no shadows yet): into the terrain light map
+(`world/lights.json`) and into the baked-light bytes of every cave mesh (the geometry stays as built).
+Falloff: `(1 - d²/range²)² / (1 + 0.02 d²)`, the same in `gen/lights/bake.js` and `common/lighting.wgsl`.
+
+### 3.5 Parenting (any object)
+
+Every object (area, line, cave, light, player, empty, collection) may have `"parent": "<id of another object>"`.
+Positions are always stored in world coordinates; the world editor moves / rotates / scales all
+descendants together with an object (object mode). No cycles; deleting an object un-parents its children.
+
+**y follows parent** (objects with a height: lights, player, caves; areas and lines are flat 2D shapes):
+
+| Field | Meaning |
+|---|---|
+| `yFromParent` | Optional, default `true` when the object has a parent. `false` = y set by hand. Without a parent y is always set by hand. |
+| `yOffset` | Optional, meters above the parent. Missing = 1.75 for a light (0 when its parent is a cave: on the cave's center line), else 0. |
+
+The world editor sets y after every finished edit (not during a drag) and after Build geometry, parents before children:
+`y = parent height at the object's x, z + yOffset`, where the parent height is
+- cave: the closest point of the cave graph (chamber centers, tunnels through their bend points, entrance tubes), measured top-down;
+- light / player: the parent's y;
+- area / line: the terrain height.
+
+For a cave, y means its first chamber's y; all chambers and bend points move together.
+y is stored in the file as usual (the game never computes it).
+
+### 3.6 Player start
+
+```json
+"players": [ { "id": "player_1", "p": [1024, 42, 1100], "yaw": 90 } ]
+```
+
+At most one. `p` = the feet (the camera's eyes are 1.7 m higher), `yaw` = facing direction in degrees,
+0 = north (-z, up on the map), 90 = east (+x). Exported as `assets/world/player.json` on every recipe save.
+
+### 3.7 Empties and collections (grouping, editor only)
+
+```json
+"empties":     [ { "id": "camp_center", "p": [1600, 48, 1070] } ],
+"collections": [ { "id": "camp_lights" } ]
+```
+
+Both exist only to group other objects through `parent`; the game ignores them.
+- **Empty**: just a position `p`. Children move / rotate / scale with it; children can take their y from it.
+- **Collection**: a folder with no shape or position. Selecting it in the editor transforms all its members.
+  On the map its members count as top-level objects. For "y follows parent" a collection is skipped:
+  its members follow the collection's own parent (if any).
+
+---
+
+## 4. Binary grids: `.json` + `.bin`
+
+Heightmap, splat map, normal map, horizon map: all use one format, a JSON header plus a raw binary file
+with the same name.
+
+`assets/world/heightmap.json`:
+```json
+{
+  "format": "gothic-grid",
+  "version": 1,
+  "width": 2049,
+  "height": 2049,
+  "channels": 1,
+  "type": "u16",
+  "spacing": 1,
+  "origin": [0, 0],
+  "range": [0, 300]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `width`, `height` | Samples per row, number of rows. |
+| `channels` | Values per sample, stored interleaved (RGBA-style). |
+| `type` | `u8`, `u16`, `i8`, `f32`. |
+| `spacing` | Meters between samples. Sample `(i, j)` is at world `x = origin[0] + i * spacing`, `z = origin[1] + j * spacing`. |
+| `range` | Optional, integer types only: raw value 0 maps to `range[0]`, the type's max value maps to `range[1]`, linearly. Without `range`, raw integers are used as-is. |
+
+`.bin`: `width * height * channels` values, rows in order of growing `z`, `x` fastest inside a row.
+
+Example: height at world `(10, 3)` = sample `i = 10, j = 3` = value index `3 * 2049 + 10`.
+With `u16` and `range [0, 300]`, raw `32768` = `32768 / 65535 * 300` = 150.0 m. (Precision: 300 m / 65535 ≈ 4.6 mm.)
+
+World grids:
+
+| File | Size | Type | Content |
+|---|---|---|---|
+| `world/heightmap` | 2049² @ 1 m | `u16`, 1 channel, range | Terrain height. |
+| `world/splat` | 1025² @ 2 m | `u8`, 4 channels | R = texture layer A, G = texture layer B, B = blend weight of B (0..255), A = unused (0; cave holes are in `world/caves.json`). |
+| `world/normals` | 2049² @ 1 m | `i8`, 2 channels | Normal x, z (y reconstructed). |
+| `world/horizon` | 1025² @ 2 m | `u8`, 8 or 16 channels | Horizon angle per direction (later, lighting). |
+
+Texture layer indices in the splat map = position of the texture in `textures.json`.
+
+### `world/layers.json`
+
+Written by the world editor's Build geometry, so the game knows what each splat layer index means
+without reading recipes:
+
+```json
+{
+  "format": "gothic-terrain-layers",
+  "version": 1,
+  "size": 512,
+  "tileMeters": 4,
+  "layers": [
+    { "id": "grass_meadow", "color": "#6a9a3a", "albedo": "textures/grass_meadow.albedo.png", "normal": "textures/grass_meadow.normal.png" }
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `size` | Texture size the game loads them at (images of another size are rescaled). |
+| `tileMeters` | One texture repeat covers this many meters of terrain. |
+| `layers[i]` | Splat layer `i`. `color` = fallback: color of the first terrain type using this texture (else its base color). The game shows it when an image is missing, so a region never disappears. |
+
+## 5. Meshes: `.mesh`
+
+Used for caves, trees, rocks, huts. Laid out like the GPU buffers, so loading = fetch + upload.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | magic `GMSH` (bytes `47 4D 53 48`) |
+| 4 | 4 | version (u32) = 1 |
+| 8 | 4 | vertexCount (u32) |
+| 12 | 4 | indexCount (u32) |
+| 16 | 4 | vertexStride: bytes per vertex (u32) |
+| 20 | 4 | indexFormat: 16 or 32 (u32) |
+| 24 | 4 | attributeCount (u32) |
+| 28 | 4 | vertexDataOffset in bytes (u32, multiple of 16) |
+| 32 | 4 | indexDataOffset in bytes (u32, multiple of 4) |
+| 36 | 4 | flags (u32, reserved, 0) |
+| 40 | 24 | bounds: min x, y, z, max x, y, z (f32) |
+| 64 | 8 per attribute | semantic (u8), format (u8), offset in vertex (u16), reserved (u32) |
+
+Then vertex data (interleaved, `vertexCount * vertexStride` bytes) and index data.
+
+Semantics: `0` position, `1` normal, `2` uv, `3` color, `4` sky visibility, `5` local light, `6` tangent, `7` texture layers (A, B, weight of B, 0).
+Formats: `0` float32x3, `1` float32x2, `2` float32, `3` unorm8x4, `4` snorm8x4, `5` float32x4, `6` float16x2, `7` float16x4
+(names match WebGPU vertex formats).
+
+Semantic `8` = object extra (see below). Format `8` = uint8x4.
+
+Models have ONE mesh (`models/<id>.mesh`, full detail) + an impostor for far away (no low-poly levels; user decision).
+
+Object meshes (models, `gen/models/meshBuilder.js`): model space, origin at the bottom center, y up; triangles
+counter-clockwise seen from outside (cards: two copies, one per side). Vertex = 28 bytes:
+position float32x3 + normal snorm8x4 + uv float32x2 + extra uint8x4 = (texture layer in `models/textures.json`,
+wind weight 0..255, ambient occlusion 0..255, flags: 1 = alpha-tested card, 2 = triplanar). Triplanar vertices
+(rocks) don't need uvs: uv.x = texture repeats per meter.
+
+Cave meshes (`caves/<id>.mesh`): vertex = position float32x3 (world space) + normal snorm8x4 +
+texture layers uint8x4 (A, B, weight of B, 0) + baked light unorm8x4 (sqrt-encoded rgb, see below) = 24 bytes; 16- or 32-bit indices. Triangles face the
+air (seen from inside the cave). The layers are the terrain textures of the AREA above each vertex
+(paths and rivers are surface-only), using each type's `underground` textures.
+
+### `recipes/models.json` and `models/models.json`
+
+Recipe, edited in the model lab (one model per line):
+```json
+{ "format": "gothic-models", "version": 2, "models": [
+  { "id": "pine", "variants": 4, "generator": "tree", "impostorFrom": 120, "params": { "seed": 11, "height": 18, ... } } ] }
+```
+| Field | Meaning |
+|---|---|
+| `id` | Group name (what scatter rules use). Variants are exported as `<id>_1` .. `<id>_N`. |
+| `variants` | Number of variants; variant k uses `seed + k - 1`, all other params shared. |
+| `generator` | `tree` (trunk, branches, twigs, foliage cards), `rock` (triplanar), `wood` (stump / log), `plant` (cards only: bush, fern, clump). Params, ranges, defaults: `gen/models/schemas.js`. |
+| `impostorFrom` | Meters (distance to the bounding sphere center): closer = the full mesh, farther = the impostor. |
+
+Exports (model lab "Export selected"):
+- `assets/models/<variant>.mesh`
+- `assets/models/<group>.impostor.color.png` + `.impostor.normal.png` (one per model GROUP, baked from its first
+  variant; all variants share it): 256 x 128 atlases of 2 pictures, 128 px each: left = from the side (direction
+  +x, eye height), right = from straight above (`engine/shaders/common/impostorViews.wgsl`); orthographic,
+  fitting the bounding sphere; picture right/up = `viewBasis`.
+  Color: albedo (sRGB) with AO multiplied in, alpha = coverage; transparent pixels are 0 (premultiplied).
+  Normal: normal relative to the picture (x = right, y = up, z = toward the camera) * 0.5 + 0.5, alpha = depth
+  (0 = back of the sphere, 1 = front). The game shows the side picture on a quad that always faces the camera,
+  so its normals are turned with the quad.
+- `assets/models/textures.json`: the object textures in layer order (every texture any model uses, in order of
+  first use in the recipe), same shape as `world/layers.json`. The game loads them into two texture arrays.
+- `assets/models/models.json` (what the game and the scatter read):
+```json
+{ "format": "gothic-model-index", "version": 2, "models": [
+  { "id": "pine_1", "group": "pine", "mesh": "models/pine_1.mesh", "impostorFrom": 120,
+    "sphere": [-0.28, 9.92, 0.17, 12.23], "bounds": [-5.04, -0.4, -4.37, 4.47, 20.23, 4.71], "shading": "cutout", "triangles": 4612,
+    "impostor": { "color": "models/pine.impostor.color.png", "normal": "models/pine.impostor.normal.png", "views": 2, "width": 256, "height": 128,
+                  "sphere": [-0.28, 9.92, 0.17, 12.23] } } ] }
+```
+`sphere` = bounding sphere at scale 1 (center xyz, radius): used by the GPU occlusion test. `impostor.sphere` = the sphere the
+group's pictures were taken of (the impostor quad's center and size). `bounds` = mesh box.
+`shading`: `opaque` (uv-mapped), `cutout` (has alpha-tested cards; drawn after the opaque ones), `triplanar` (rocks).
+Recipe input hashed per variant: generator, params (with its seed), impostorFrom, the impostor bake version and the object texture layer list
+(a model changes when the layer numbers change).
+
+### `world/objects.json` + `world/objects.bin`
+
+Placed objects, written by "Build geometry" (scatter rules; hand-placed objects later).
+```json
+{ "format": "gothic-objects", "version": 1, "count": 11942, "floatsPerObject": 8, "models": ["pine_1", "pine_2", "..."] }
+```
+`objects.bin` = `count` x 8 float32: x, y, z (model origin in the world), yaw (radians, 0 = facing north),
+scale, model index (into `models`), 0, 0. The game builds the BVH from these at load.
+
+### `world/caves.json`
+
+Written by the world editor (Build geometry; Bake lights rewrites the meshes' baked light); the game reads only this file and the meshes.
+
+```json
+{
+  "format": "gothic-caves",
+  "version": 1,
+  "layers": { "slope": 15, "slopeFrom": 38, "slopeTo": 50 },
+  "caves": [
+    {
+      "id": "cave_hill",
+      "mesh": "caves/cave_hill.mesh",
+      "bounds": [572.8, 35.5, 795.9, 706.0, 72.0, 886.1],
+      "hole": { "x0": 560, "z0": 783, "w": 150, "h": 106, "data": "<base64>" }
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `layers` | The terrain's slope rule for cave walls: `slope` = texture layer of `terrain-types.json → slope.texture`, plus its angles. Cave surfaces use the region textures stored in their vertices (floors); steeper surfaces (walls, ceilings) fade into the slope texture, like steep terrain. |
+| `bounds` | Mesh box: min x, y, z, max x, y, z. Inside it (x/z) the debug camera may go below the ground. |
+| `hole` | Terrain hole mask patch: `w` x `h` bytes (base64), one per meter, rows along +z, starting at world `x0`, `z0`. 255 = no terrain (cave open to the sky), 0 = terrain. `null` if the cave has no opening. |
+
+A cave whose mesh file is missing is skipped by the game, including its hole.
+
+### `world/player.json`
+
+```json
+{ "format": "gothic-player-start", "version": 1, "p": [1024, 42, 1100], "yaw": 90 }
+```
+
+Copy of the player start (see 3.6), written by the world editor when the recipe is saved. Without it the
+game starts above the map center.
+
+### `world/lights.json`
+
+Terrain light map of the static lights, as patches (like the cave holes):
+
+```json
+{ "format": "gothic-lights", "version": 1, "spacing": 2, "patches": [ { "x0": 310, "z0": 395, "w": 13, "h": 13, "data": "<base64>" } ] }
+```
+
+`x0`, `z0`, `w`, `h` are in light map texels (2 m apart, same grid as the splat map). `data` = RGBA bytes,
+rgb = `sqrt(light / 4)` (more precision in the dark, values up to 4), a = 255. Outside the patches: no baked light.
+
+## 6. Manifest: `assets/manifest.json`
+
+Tracks what was generated from which recipe, so tools know what is stale.
+
+```json
+{
+  "format": "gothic-manifest",
+  "version": 1,
+  "assets": {
+    "texture:grass_meadow": {
+      "files": ["textures/grass_meadow.albedo.png", "textures/grass_meadow.normal.png"],
+      "recipeHash": "9f2c41aa",
+      "generator": "grass@1",
+      "time": "2026-11-30T15:00:00Z"
+    }
+  }
+}
+```
+
+- Key = `<kind>:<id>` (`texture:...`, `world:geometry`, `world:lights`, `world:player`).
+  The world editor has two steps over the whole world: `world:geometry` = terrain + every cave mesh
+  ("Build geometry"), `world:lights` = terrain light map + baked light in every cave mesh ("Bake lights";
+  its recipe input includes the geometry's hash, so rebuilding the geometry makes the lights stale).
+- `recipeHash` = hash of everything the asset was generated from: its recipe entry, plus the inputs
+  it depends on (the world geometry depends on all areas, lines, caves and the terrain types).
+- `generator` = generator name + its version. Bumping a generator's version marks its assets stale.
+- **Stale** = the recipe hash or the generator version no longer matches. The tools show stale assets and
+  offer "regenerate stale" or "regenerate selected".

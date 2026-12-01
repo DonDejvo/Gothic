@@ -1,0 +1,22 @@
+{
+  "name": "gothic-demo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "vite build",
+    "build:all": "vite build --mode all",
+    "preview": "vite preview --host",
+    "test": "node scripts/vitest.js run",
+    "make:test-world": "node scripts/make-test-world.js"
+  },
+  "dependencies": {
+    "gl-matrix": "^3.4.4"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-basic-ssl": "^2.3.0",
+    "@webgpu/types": "^0.1.74",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  }
+}

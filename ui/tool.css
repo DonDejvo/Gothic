@@ -1,0 +1,91 @@
+/* Shared look of all desktop tools. */
+[hidden] {
+  display: none !important;
+}
+
+:root {
+  --bg: #16140f;
+  --panel: #201d17;
+  --panel2: #2a261e;
+  --line: #3a342a;
+  --text: #e6dfd0;
+  --dim: #9c9482;
+  --accent: #d9a54a;
+  --ok: #7fb069;
+  --warn: #e0a43a;
+  --bad: #e06a4a;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.4 system-ui, sans-serif;
+}
+
+button {
+  font: inherit;
+  color: var(--text);
+  background: var(--panel2);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 5px 10px;
+  cursor: pointer;
+}
+button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+button.primary {
+  background: #5a4320;
+  border-color: var(--accent);
+}
+
+input,
+select {
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 3px 5px;
+}
+
+.badge {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 8px;
+  font-size: 11px;
+  line-height: 17px;
+  background: var(--panel2);
+  color: var(--dim);
+}
+.badge.ok {
+  color: var(--ok);
+}
+.badge.stale,
+.badge.modified {
+  color: var(--warn);
+}
+.badge.missing,
+.badge.error {
+  color: var(--bad);
+}
+
+.status-line {
+  color: var(--dim);
+  white-space: pre-wrap;
+}
+.status-line.error {
+  color: var(--bad);
+}

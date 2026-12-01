@@ -1,0 +1,769 @@
+{
+  "format": "gothic-manifest",
+  "version": 1,
+  "assets": {
+    "texture:grass_meadow": {
+      "files": [
+        "textures/grass_meadow.albedo.png",
+        "textures/grass_meadow.normal.png"
+      ],
+      "recipeHash": "f02a009e6613a200",
+      "generator": "grass@1",
+      "time": "2026-11-30T16:55:49.588Z"
+    },
+    "texture:grass_lush": {
+      "files": [
+        "textures/grass_lush.albedo.png",
+        "textures/grass_lush.normal.png"
+      ],
+      "recipeHash": "b9cca3d072ca04c3",
+      "generator": "grass@1",
+      "time": "2026-11-30T17:14:07.782Z"
+    },
+    "texture:grass_dry": {
+      "files": [
+        "textures/grass_dry.albedo.png",
+        "textures/grass_dry.normal.png"
+      ],
+      "recipeHash": "e35bd47a28fe9f11",
+      "generator": "grass@1",
+      "time": "2026-11-30T17:14:07.875Z"
+    },
+    "texture:grass_short": {
+      "files": [
+        "textures/grass_short.albedo.png",
+        "textures/grass_short.normal.png"
+      ],
+      "recipeHash": "55d7a775442cc911",
+      "generator": "grass@1",
+      "time": "2026-11-30T17:14:07.972Z"
+    },
+    "texture:forest_needles": {
+      "files": [
+        "textures/forest_needles.albedo.png",
+        "textures/forest_needles.normal.png"
+      ],
+      "recipeHash": "81b1a2dd8105dc7d",
+      "generator": "soil@1",
+      "time": "2026-11-30T17:14:08.089Z"
+    },
+    "texture:forest_moss": {
+      "files": [
+        "textures/forest_moss.albedo.png",
+        "textures/forest_moss.normal.png"
+      ],
+      "recipeHash": "bde8a1d23fe0df89",
+      "generator": "soil@1",
+      "time": "2026-11-30T17:14:08.219Z"
+    },
+    "texture:dirt_dark": {
+      "files": [
+        "textures/dirt_dark.albedo.png",
+        "textures/dirt_dark.normal.png"
+      ],
+      "recipeHash": "c42e48d007bc0934",
+      "generator": "soil@1",
+      "time": "2026-11-30T17:14:08.341Z"
+    },
+    "texture:dirt_dry": {
+      "files": [
+        "textures/dirt_dry.albedo.png",
+        "textures/dirt_dry.normal.png"
+      ],
+      "recipeHash": "32880cdce025a4f6",
+      "generator": "soil@1",
+      "time": "2026-11-30T17:14:08.459Z"
+    },
+    "texture:path_dirt": {
+      "files": [
+        "textures/path_dirt.albedo.png",
+        "textures/path_dirt.normal.png"
+      ],
+      "recipeHash": "a9cd42de36a33a9f",
+      "generator": "soil@1",
+      "time": "2026-11-30T17:14:08.586Z"
+    },
+    "texture:path_stony": {
+      "files": [
+        "textures/path_stony.albedo.png",
+        "textures/path_stony.normal.png"
+      ],
+      "recipeHash": "e539dcb2cba62023",
+      "generator": "stones@1",
+      "time": "2026-11-30T17:14:08.689Z"
+    },
+    "texture:swamp_mud": {
+      "files": [
+        "textures/swamp_mud.albedo.png",
+        "textures/swamp_mud.normal.png"
+      ],
+      "recipeHash": "02735f2069303221",
+      "generator": "soil@1",
+      "time": "2026-11-30T17:14:08.803Z"
+    },
+    "texture:sand_river": {
+      "files": [
+        "textures/sand_river.albedo.png",
+        "textures/sand_river.normal.png"
+      ],
+      "recipeHash": "2012691e3ce546e7",
+      "generator": "soil@1",
+      "time": "2026-11-30T17:14:08.926Z"
+    },
+    "texture:gravel_scree": {
+      "files": [
+        "textures/gravel_scree.albedo.png",
+        "textures/gravel_scree.normal.png"
+      ],
+      "recipeHash": "dceae3fead0319f2",
+      "generator": "stones@1",
+      "time": "2026-11-30T17:14:09.019Z"
+    },
+    "texture:rock_grey": {
+      "files": [
+        "textures/rock_grey.albedo.png",
+        "textures/rock_grey.normal.png"
+      ],
+      "recipeHash": "3a0e7addb0d5c439",
+      "generator": "rock@1",
+      "time": "2026-11-30T17:14:09.146Z"
+    },
+    "texture:rock_mossy": {
+      "files": [
+        "textures/rock_mossy.albedo.png",
+        "textures/rock_mossy.normal.png"
+      ],
+      "recipeHash": "24b29b44ffce1de0",
+      "generator": "rock@1",
+      "time": "2026-11-30T17:14:09.267Z"
+    },
+    "texture:rock_cliff": {
+      "files": [
+        "textures/rock_cliff.albedo.png",
+        "textures/rock_cliff.normal.png"
+      ],
+      "recipeHash": "ba170b75af2a0ebe",
+      "generator": "rock@1",
+      "time": "2026-11-30T17:14:09.392Z"
+    },
+    "texture:rock_dark": {
+      "files": [
+        "textures/rock_dark.albedo.png",
+        "textures/rock_dark.normal.png"
+      ],
+      "recipeHash": "378c7e1d29269afa",
+      "generator": "rock@1",
+      "time": "2026-11-30T17:14:09.514Z"
+    },
+    "world:lights": {
+      "files": [
+        "world/lights.json",
+        "caves/cave_hill.mesh",
+        "caves/cave_1.mesh"
+      ],
+      "recipeHash": "b3d44592067c3f27",
+      "generator": "lights@2",
+      "time": "2026-12-01T01:29:54.137Z"
+    },
+    "world:geometry": {
+      "files": [
+        "world/layers.json",
+        "world/heightmap.json",
+        "world/heightmap.bin",
+        "world/splat.json",
+        "world/splat.bin",
+        "world/caves.json",
+        "caves/cave_hill.mesh",
+        "caves/cave_1.mesh",
+        "world/objects.json",
+        "world/objects.bin"
+      ],
+      "recipeHash": "c77263257a917202",
+      "generator": "terrain@4+cave@8+scatter@1",
+      "time": "2026-12-01T01:29:53.994Z"
+    },
+    "world:player": {
+      "files": [
+        "world/player.json"
+      ],
+      "recipeHash": "07f6681dfc558171",
+      "generator": "player@1",
+      "time": "2026-12-01T01:29:54.018Z"
+    },
+    "texture:bark_pine": {
+      "files": [
+        "textures/bark_pine.albedo.png",
+        "textures/bark_pine.normal.png"
+      ],
+      "recipeHash": "30ce47e3bf1cdad1",
+      "generator": "bark@3",
+      "time": "2026-12-01T00:16:46.996Z"
+    },
+    "texture:bark_broadleaf": {
+      "files": [
+        "textures/bark_broadleaf.albedo.png",
+        "textures/bark_broadleaf.normal.png"
+      ],
+      "recipeHash": "a1e2b8d52351110d",
+      "generator": "bark@3",
+      "time": "2026-12-01T00:16:47.370Z"
+    },
+    "texture:bark_birch": {
+      "files": [
+        "textures/bark_birch.albedo.png",
+        "textures/bark_birch.normal.png"
+      ],
+      "recipeHash": "bf4acf6f0639318d",
+      "generator": "bark@3",
+      "time": "2026-12-01T00:16:47.566Z"
+    },
+    "texture:bark_dead": {
+      "files": [
+        "textures/bark_dead.albedo.png",
+        "textures/bark_dead.normal.png"
+      ],
+      "recipeHash": "95dd687108e16ad8",
+      "generator": "bark@3",
+      "time": "2026-12-01T00:16:47.743Z"
+    },
+    "texture:wood_cut": {
+      "files": [
+        "textures/wood_cut.albedo.png",
+        "textures/wood_cut.normal.png"
+      ],
+      "recipeHash": "fda4c877434cf8ac",
+      "generator": "rings@1",
+      "time": "2026-12-01T00:05:31.722Z"
+    },
+    "texture:card_needles_pine": {
+      "files": [
+        "textures/card_needles_pine.albedo.png",
+        "textures/card_needles_pine.normal.png"
+      ],
+      "recipeHash": "4c7dd7d4c56df99a",
+      "generator": "card@2",
+      "time": "2026-12-01T00:16:47.174Z"
+    },
+    "texture:card_needles_spruce": {
+      "files": [
+        "textures/card_needles_spruce.albedo.png",
+        "textures/card_needles_spruce.normal.png"
+      ],
+      "recipeHash": "4b2eaa00e2fee65b",
+      "generator": "card@2",
+      "time": "2026-12-01T00:16:47.237Z"
+    },
+    "texture:card_leaves": {
+      "files": [
+        "textures/card_leaves.albedo.png",
+        "textures/card_leaves.normal.png"
+      ],
+      "recipeHash": "9ed83eecdd78949a",
+      "generator": "card@2",
+      "time": "2026-12-01T00:16:47.419Z"
+    },
+    "texture:card_leaves_birch": {
+      "files": [
+        "textures/card_leaves_birch.albedo.png",
+        "textures/card_leaves_birch.normal.png"
+      ],
+      "recipeHash": "6b9528cb40f8fedc",
+      "generator": "card@2",
+      "time": "2026-12-01T00:16:47.610Z"
+    },
+    "texture:card_fern": {
+      "files": [
+        "textures/card_fern.albedo.png",
+        "textures/card_fern.normal.png"
+      ],
+      "recipeHash": "a66a020825c1a596",
+      "generator": "card@2",
+      "time": "2026-12-01T00:16:47.781Z"
+    },
+    "texture:card_reeds": {
+      "files": [
+        "textures/card_reeds.albedo.png",
+        "textures/card_reeds.normal.png"
+      ],
+      "recipeHash": "cd881811a5e2fa48",
+      "generator": "card@2",
+      "time": "2026-12-01T00:16:47.813Z"
+    },
+    "texture:card_grass_meadow": {
+      "files": [
+        "textures/card_grass_meadow.albedo.png",
+        "textures/card_grass_meadow.normal.png"
+      ],
+      "recipeHash": "ced7ca17cb5268f3",
+      "generator": "card@1",
+      "time": "2026-12-01T00:05:32.044Z"
+    },
+    "texture:card_grass_dry": {
+      "files": [
+        "textures/card_grass_dry.albedo.png",
+        "textures/card_grass_dry.normal.png"
+      ],
+      "recipeHash": "fa2943e4d2ba95c5",
+      "generator": "card@1",
+      "time": "2026-12-01T00:05:32.089Z"
+    },
+    "texture:card_grass_forest": {
+      "files": [
+        "textures/card_grass_forest.albedo.png",
+        "textures/card_grass_forest.normal.png"
+      ],
+      "recipeHash": "5f9e396563ae54dc",
+      "generator": "card@1",
+      "time": "2026-12-01T00:05:32.127Z"
+    },
+    "texture:card_flowers": {
+      "files": [
+        "textures/card_flowers.albedo.png",
+        "textures/card_flowers.normal.png"
+      ],
+      "recipeHash": "72eb862c2a491eba",
+      "generator": "card@1",
+      "time": "2026-12-01T00:05:32.164Z"
+    },
+    "model:pine_1": {
+      "files": [
+        "models/pine_1.mesh",
+        "models/pine.impostor.color.png",
+        "models/pine.impostor.normal.png"
+      ],
+      "recipeHash": "14c37fb3aaec46c9",
+      "generator": "model-tree@2",
+      "time": "2026-12-01T01:29:48.629Z"
+    },
+    "model:pine_2": {
+      "files": [
+        "models/pine_2.mesh",
+        "models/pine.impostor.color.png",
+        "models/pine.impostor.normal.png"
+      ],
+      "recipeHash": "01385f06288997a0",
+      "generator": "model-tree@2",
+      "time": "2026-12-01T01:29:48.640Z"
+    },
+    "model:pine_3": {
+      "files": [
+        "models/pine_3.mesh",
+        "models/pine.impostor.color.png",
+        "models/pine.impostor.normal.png"
+      ],
+      "recipeHash": "ef139617a85f6533",
+      "generator": "model-tree@2",
+      "time": "2026-12-01T01:29:48.652Z"
+    },
+    "model:pine_4": {
+      "files": [
+        "models/pine_4.mesh",
+        "models/pine.impostor.color.png",
+        "models/pine.impostor.normal.png"
+      ],
+      "recipeHash": "6123aa3f8c5c278a",
+      "generator": "model-tree@2",
+      "time": "2026-12-01T01:29:48.664Z"
+    },
+    "model:spruce_1": {
+      "files": [
+        "models/spruce_1.mesh",
+        "models/spruce.impostor.color.png",
+        "models/spruce.impostor.normal.png"
+      ],
+      "recipeHash": "ae7d64c07f5cf937",
+      "generator": "model-tree@2",
+      "time": "2026-12-01T01:29:48.690Z"
+    },
+    "model:spruce_2": {
+      "files": [
+        "models/spruce_2.mesh",
+        "models/spruce.impostor.color.png",
+        "models/spruce.impostor.normal.png"
+      ],
+      "recipeHash": "78e60ea7281c4e00",
+      "generator": "model-tree@2",
+      "time": "2026-12-01T01:29:48.703Z"
+    },
+    "model:spruce_3": {
+      "files": [
+        "models/spruce_3.mesh",
+        "models/spruce.impostor.color.png",
+        "models/spruce.impostor.normal.png"
+      ],
+      "recipeHash": "193a927a5cb6eae9",
+      "generator": "model-tree@2",
+      "time": "2026-12-01T01:29:48.712Z"
+    },
+    "model:spruce_4": {
+      "files": [
+        "models/spruce_4.mesh",
+        "models/spruce.impostor.color.png",
+        "models/spruce.impostor.normal.png"
+      ],
+      "recipeHash": "65cf4445d6f8c90a",
+      "generator": "model-tree@2",
+      "time": "2026-12-01T01:29:48.722Z"
+    },
+    "model:broadleaf_1": {
+      "files": [
+        "models/broadleaf_1.mesh",
+        "models/broadleaf.impostor.color.png",
+        "models/broadleaf.impostor.normal.png"
+      ],
+      "recipeHash": "66552673d1c733da",
+      "generator": "model-tree@2",
+      "time": "2026-12-01T01:29:48.747Z"
+    },
+    "model:broadleaf_2": {
+      "files": [
+        "models/broadleaf_2.mesh",
+        "models/broadleaf.impostor.color.png",
+        "models/broadleaf.impostor.normal.png"
+      ],
+      "recipeHash": "464fcf476dc4cc59",
+      "generator": "model-tree@2",
+      "time": "2026-12-01T01:29:48.760Z"
+    },
+    "model:broadleaf_3": {
+      "files": [
+        "models/broadleaf_3.mesh",
+        "models/broadleaf.impostor.color.png",
+        "models/broadleaf.impostor.normal.png"
+      ],
+      "recipeHash": "18bb64682511c0bc",
+      "generator": "model-tree@2",
+      "time": "2026-12-01T01:29:48.769Z"
+    },
+    "model:birch_1": {
+      "files": [
+        "models/birch_1.mesh",
+        "models/birch.impostor.color.png",
+        "models/birch.impostor.normal.png"
+      ],
+      "recipeHash": "2a2a5023caf6e8cf",
+      "generator": "model-tree@2",
+      "time": "2026-12-01T01:29:48.789Z"
+    },
+    "model:birch_2": {
+      "files": [
+        "models/birch_2.mesh",
+        "models/birch.impostor.color.png",
+        "models/birch.impostor.normal.png"
+      ],
+      "recipeHash": "9f7fab6abb5816e8",
+      "generator": "model-tree@2",
+      "time": "2026-12-01T01:29:48.796Z"
+    },
+    "model:dead_tree_1": {
+      "files": [
+        "models/dead_tree_1.mesh",
+        "models/dead_tree.impostor.color.png",
+        "models/dead_tree.impostor.normal.png"
+      ],
+      "recipeHash": "aad47f18a44324a1",
+      "generator": "model-tree@2",
+      "time": "2026-12-01T01:29:48.812Z"
+    },
+    "model:dead_tree_2": {
+      "files": [
+        "models/dead_tree_2.mesh",
+        "models/dead_tree.impostor.color.png",
+        "models/dead_tree.impostor.normal.png"
+      ],
+      "recipeHash": "61be7b35698fdae0",
+      "generator": "model-tree@2",
+      "time": "2026-12-01T01:29:48.815Z"
+    },
+    "model:dead_tree_3": {
+      "files": [
+        "models/dead_tree_3.mesh",
+        "models/dead_tree.impostor.color.png",
+        "models/dead_tree.impostor.normal.png"
+      ],
+      "recipeHash": "4dbbc971497c9db7",
+      "generator": "model-tree@2",
+      "time": "2026-12-01T01:29:48.817Z"
+    },
+    "model:swamp_tree_1": {
+      "files": [
+        "models/swamp_tree_1.mesh",
+        "models/swamp_tree.impostor.color.png",
+        "models/swamp_tree.impostor.normal.png"
+      ],
+      "recipeHash": "2d194efbde28a94a",
+      "generator": "model-tree@2",
+      "time": "2026-12-01T01:29:48.831Z"
+    },
+    "model:swamp_tree_2": {
+      "files": [
+        "models/swamp_tree_2.mesh",
+        "models/swamp_tree.impostor.color.png",
+        "models/swamp_tree.impostor.normal.png"
+      ],
+      "recipeHash": "e206387cd787268d",
+      "generator": "model-tree@2",
+      "time": "2026-12-01T01:29:48.833Z"
+    },
+    "model:stump_1": {
+      "files": [
+        "models/stump_1.mesh",
+        "models/stump.impostor.color.png",
+        "models/stump.impostor.normal.png"
+      ],
+      "recipeHash": "684a23e7432e01db",
+      "generator": "model-wood@2",
+      "time": "2026-12-01T01:29:48.847Z"
+    },
+    "model:stump_2": {
+      "files": [
+        "models/stump_2.mesh",
+        "models/stump.impostor.color.png",
+        "models/stump.impostor.normal.png"
+      ],
+      "recipeHash": "4ef7ace735067ba6",
+      "generator": "model-wood@2",
+      "time": "2026-12-01T01:29:48.849Z"
+    },
+    "model:stump_3": {
+      "files": [
+        "models/stump_3.mesh",
+        "models/stump.impostor.color.png",
+        "models/stump.impostor.normal.png"
+      ],
+      "recipeHash": "5653d5e738d30dad",
+      "generator": "model-wood@2",
+      "time": "2026-12-01T01:29:48.851Z"
+    },
+    "model:log_1": {
+      "files": [
+        "models/log_1.mesh",
+        "models/log.impostor.color.png",
+        "models/log.impostor.normal.png"
+      ],
+      "recipeHash": "9d7d5a6e67b238f8",
+      "generator": "model-wood@2",
+      "time": "2026-12-01T01:29:48.863Z"
+    },
+    "model:log_2": {
+      "files": [
+        "models/log_2.mesh",
+        "models/log.impostor.color.png",
+        "models/log.impostor.normal.png"
+      ],
+      "recipeHash": "58d24b2124420be5",
+      "generator": "model-wood@2",
+      "time": "2026-12-01T01:29:48.865Z"
+    },
+    "model:log_3": {
+      "files": [
+        "models/log_3.mesh",
+        "models/log.impostor.color.png",
+        "models/log.impostor.normal.png"
+      ],
+      "recipeHash": "f834a63602501556",
+      "generator": "model-wood@2",
+      "time": "2026-12-01T01:29:48.867Z"
+    },
+    "model:boulder_1": {
+      "files": [
+        "models/boulder_1.mesh",
+        "models/boulder.impostor.color.png",
+        "models/boulder.impostor.normal.png"
+      ],
+      "recipeHash": "47c484f797ff0549",
+      "generator": "model-rock@2",
+      "time": "2026-12-01T01:29:48.885Z"
+    },
+    "model:boulder_2": {
+      "files": [
+        "models/boulder_2.mesh",
+        "models/boulder.impostor.color.png",
+        "models/boulder.impostor.normal.png"
+      ],
+      "recipeHash": "d001a60697bf1ed4",
+      "generator": "model-rock@2",
+      "time": "2026-12-01T01:29:48.888Z"
+    },
+    "model:boulder_3": {
+      "files": [
+        "models/boulder_3.mesh",
+        "models/boulder.impostor.color.png",
+        "models/boulder.impostor.normal.png"
+      ],
+      "recipeHash": "106cda9ded99fa0b",
+      "generator": "model-rock@2",
+      "time": "2026-12-01T01:29:48.891Z"
+    },
+    "model:boulder_mossy_1": {
+      "files": [
+        "models/boulder_mossy_1.mesh",
+        "models/boulder_mossy.impostor.color.png",
+        "models/boulder_mossy.impostor.normal.png"
+      ],
+      "recipeHash": "f4edc5a550763cd3",
+      "generator": "model-rock@2",
+      "time": "2026-12-01T01:29:48.908Z"
+    },
+    "model:boulder_mossy_2": {
+      "files": [
+        "models/boulder_mossy_2.mesh",
+        "models/boulder_mossy.impostor.color.png",
+        "models/boulder_mossy.impostor.normal.png"
+      ],
+      "recipeHash": "d46b91fa2408ed16",
+      "generator": "model-rock@2",
+      "time": "2026-12-01T01:29:48.912Z"
+    },
+    "model:rock_slab_1": {
+      "files": [
+        "models/rock_slab_1.mesh",
+        "models/rock_slab.impostor.color.png",
+        "models/rock_slab.impostor.normal.png"
+      ],
+      "recipeHash": "3bdc080b12c7e73e",
+      "generator": "model-rock@2",
+      "time": "2026-12-01T01:29:48.932Z"
+    },
+    "model:rock_slab_2": {
+      "files": [
+        "models/rock_slab_2.mesh",
+        "models/rock_slab.impostor.color.png",
+        "models/rock_slab.impostor.normal.png"
+      ],
+      "recipeHash": "dce62ad7e0e16f4f",
+      "generator": "model-rock@2",
+      "time": "2026-12-01T01:29:48.935Z"
+    },
+    "model:rock_slab_3": {
+      "files": [
+        "models/rock_slab_3.mesh",
+        "models/rock_slab.impostor.color.png",
+        "models/rock_slab.impostor.normal.png"
+      ],
+      "recipeHash": "c7ab28370f86deec",
+      "generator": "model-rock@2",
+      "time": "2026-12-01T01:29:48.940Z"
+    },
+    "model:rock_slab_4": {
+      "files": [
+        "models/rock_slab_4.mesh",
+        "models/rock_slab.impostor.color.png",
+        "models/rock_slab.impostor.normal.png"
+      ],
+      "recipeHash": "1a8b57b03fe5a98d",
+      "generator": "model-rock@2",
+      "time": "2026-12-01T01:29:48.944Z"
+    },
+    "model:stones_1": {
+      "files": [
+        "models/stones_1.mesh",
+        "models/stones.impostor.color.png",
+        "models/stones.impostor.normal.png"
+      ],
+      "recipeHash": "482095a2590c64e9",
+      "generator": "model-rock@2",
+      "time": "2026-12-01T01:29:48.963Z"
+    },
+    "model:stones_2": {
+      "files": [
+        "models/stones_2.mesh",
+        "models/stones.impostor.color.png",
+        "models/stones.impostor.normal.png"
+      ],
+      "recipeHash": "490e66cabcf0ec22",
+      "generator": "model-rock@2",
+      "time": "2026-12-01T01:29:48.966Z"
+    },
+    "model:stones_3": {
+      "files": [
+        "models/stones_3.mesh",
+        "models/stones.impostor.color.png",
+        "models/stones.impostor.normal.png"
+      ],
+      "recipeHash": "02752d9909a093b3",
+      "generator": "model-rock@2",
+      "time": "2026-12-01T01:29:48.969Z"
+    },
+    "model:stones_4": {
+      "files": [
+        "models/stones_4.mesh",
+        "models/stones.impostor.color.png",
+        "models/stones.impostor.normal.png"
+      ],
+      "recipeHash": "95d4c2e05a94fbec",
+      "generator": "model-rock@2",
+      "time": "2026-12-01T01:29:48.972Z"
+    },
+    "model:bush_1": {
+      "files": [
+        "models/bush_1.mesh",
+        "models/bush.impostor.color.png",
+        "models/bush.impostor.normal.png"
+      ],
+      "recipeHash": "41b86e9d45af0c6c",
+      "generator": "model-plant@2",
+      "time": "2026-12-01T01:29:48.989Z"
+    },
+    "model:bush_2": {
+      "files": [
+        "models/bush_2.mesh",
+        "models/bush.impostor.color.png",
+        "models/bush.impostor.normal.png"
+      ],
+      "recipeHash": "1068668aeb1772cb",
+      "generator": "model-plant@2",
+      "time": "2026-12-01T01:29:48.992Z"
+    },
+    "model:bush_3": {
+      "files": [
+        "models/bush_3.mesh",
+        "models/bush.impostor.color.png",
+        "models/bush.impostor.normal.png"
+      ],
+      "recipeHash": "2da24aed5935b14a",
+      "generator": "model-plant@2",
+      "time": "2026-12-01T01:29:48.995Z"
+    },
+    "model:fern_1": {
+      "files": [
+        "models/fern_1.mesh",
+        "models/fern.impostor.color.png",
+        "models/fern.impostor.normal.png"
+      ],
+      "recipeHash": "5556d757f7cd6dac",
+      "generator": "model-plant@2",
+      "time": "2026-12-01T01:29:49.011Z"
+    },
+    "model:fern_2": {
+      "files": [
+        "models/fern_2.mesh",
+        "models/fern.impostor.color.png",
+        "models/fern.impostor.normal.png"
+      ],
+      "recipeHash": "d04934b9dac2479b",
+      "generator": "model-plant@2",
+      "time": "2026-12-01T01:29:49.013Z"
+    },
+    "model:reeds_1": {
+      "files": [
+        "models/reeds_1.mesh",
+        "models/reeds.impostor.color.png",
+        "models/reeds.impostor.normal.png"
+      ],
+      "recipeHash": "2a935def405bdeb7",
+      "generator": "model-plant@2",
+      "time": "2026-12-01T01:29:49.027Z"
+    },
+    "model:reeds_2": {
+      "files": [
+        "models/reeds_2.mesh",
+        "models/reeds.impostor.color.png",
+        "models/reeds.impostor.normal.png"
+      ],
+      "recipeHash": "8032d4576a3ee732",
+      "generator": "model-plant@2",
+      "time": "2026-12-01T01:29:49.029Z"
+    }
+  }
+}

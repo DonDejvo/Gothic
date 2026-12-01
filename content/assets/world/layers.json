@@ -1,0 +1,200 @@
+{
+  "format": "gothic-terrain-layers",
+  "version": 1,
+  "size": 512,
+  "tileMeters": 4,
+  "layers": [
+    {
+      "id": "grass_meadow",
+      "color": "#6a9a3a",
+      "albedo": "textures/grass_meadow.albedo.png",
+      "normal": "textures/grass_meadow.normal.png"
+    },
+    {
+      "id": "grass_lush",
+      "color": "#6a9a3a",
+      "albedo": "textures/grass_lush.albedo.png",
+      "normal": "textures/grass_lush.normal.png"
+    },
+    {
+      "id": "grass_dry",
+      "color": "#a8a050",
+      "albedo": "textures/grass_dry.albedo.png",
+      "normal": "textures/grass_dry.normal.png"
+    },
+    {
+      "id": "grass_short",
+      "color": "#6a9a3a",
+      "albedo": "textures/grass_short.albedo.png",
+      "normal": "textures/grass_short.normal.png"
+    },
+    {
+      "id": "forest_needles",
+      "color": "#2f5a24",
+      "albedo": "textures/forest_needles.albedo.png",
+      "normal": "textures/forest_needles.normal.png"
+    },
+    {
+      "id": "forest_moss",
+      "color": "#2f5a24",
+      "albedo": "textures/forest_moss.albedo.png",
+      "normal": "textures/forest_moss.normal.png"
+    },
+    {
+      "id": "dirt_dark",
+      "color": "#7a5a3a",
+      "albedo": "textures/dirt_dark.albedo.png",
+      "normal": "textures/dirt_dark.normal.png"
+    },
+    {
+      "id": "dirt_dry",
+      "color": "#7a5a3a",
+      "albedo": "textures/dirt_dry.albedo.png",
+      "normal": "textures/dirt_dry.normal.png"
+    },
+    {
+      "id": "path_dirt",
+      "color": "#8c7a66",
+      "albedo": "textures/path_dirt.albedo.png",
+      "normal": "textures/path_dirt.normal.png"
+    },
+    {
+      "id": "path_stony",
+      "color": "#8c7a66",
+      "albedo": "textures/path_stony.albedo.png",
+      "normal": "textures/path_stony.normal.png"
+    },
+    {
+      "id": "swamp_mud",
+      "color": "#4a5a3a",
+      "albedo": "textures/swamp_mud.albedo.png",
+      "normal": "textures/swamp_mud.normal.png"
+    },
+    {
+      "id": "sand_river",
+      "color": "#d8c890",
+      "albedo": "textures/sand_river.albedo.png",
+      "normal": "textures/sand_river.normal.png"
+    },
+    {
+      "id": "gravel_scree",
+      "color": "#7e8fa3",
+      "albedo": "textures/gravel_scree.albedo.png",
+      "normal": "textures/gravel_scree.normal.png"
+    },
+    {
+      "id": "rock_grey",
+      "color": "#7e8fa3",
+      "albedo": "textures/rock_grey.albedo.png",
+      "normal": "textures/rock_grey.normal.png"
+    },
+    {
+      "id": "rock_mossy",
+      "color": "#707070",
+      "albedo": "textures/rock_mossy.albedo.png",
+      "normal": "textures/rock_mossy.normal.png"
+    },
+    {
+      "id": "rock_cliff",
+      "color": "#76706a",
+      "albedo": "textures/rock_cliff.albedo.png",
+      "normal": "textures/rock_cliff.normal.png"
+    },
+    {
+      "id": "rock_dark",
+      "color": "#707070",
+      "albedo": "textures/rock_dark.albedo.png",
+      "normal": "textures/rock_dark.normal.png"
+    },
+    {
+      "id": "bark_pine",
+      "color": "#5e4a3c",
+      "albedo": "textures/bark_pine.albedo.png",
+      "normal": "textures/bark_pine.normal.png"
+    },
+    {
+      "id": "bark_broadleaf",
+      "color": "#5e5448",
+      "albedo": "textures/bark_broadleaf.albedo.png",
+      "normal": "textures/bark_broadleaf.normal.png"
+    },
+    {
+      "id": "bark_birch",
+      "color": "#d8d4c8",
+      "albedo": "textures/bark_birch.albedo.png",
+      "normal": "textures/bark_birch.normal.png"
+    },
+    {
+      "id": "bark_dead",
+      "color": "#8a8478",
+      "albedo": "textures/bark_dead.albedo.png",
+      "normal": "textures/bark_dead.normal.png"
+    },
+    {
+      "id": "wood_cut",
+      "color": "#808080",
+      "albedo": "textures/wood_cut.albedo.png",
+      "normal": "textures/wood_cut.normal.png"
+    },
+    {
+      "id": "card_needles_pine",
+      "color": "#2f4626",
+      "albedo": "textures/card_needles_pine.albedo.png",
+      "normal": "textures/card_needles_pine.normal.png"
+    },
+    {
+      "id": "card_needles_spruce",
+      "color": "#24391f",
+      "albedo": "textures/card_needles_spruce.albedo.png",
+      "normal": "textures/card_needles_spruce.normal.png"
+    },
+    {
+      "id": "card_leaves",
+      "color": "#3e5a26",
+      "albedo": "textures/card_leaves.albedo.png",
+      "normal": "textures/card_leaves.normal.png"
+    },
+    {
+      "id": "card_leaves_birch",
+      "color": "#5a7a30",
+      "albedo": "textures/card_leaves_birch.albedo.png",
+      "normal": "textures/card_leaves_birch.normal.png"
+    },
+    {
+      "id": "card_fern",
+      "color": "#3e6428",
+      "albedo": "textures/card_fern.albedo.png",
+      "normal": "textures/card_fern.normal.png"
+    },
+    {
+      "id": "card_reeds",
+      "color": "#6a7a3a",
+      "albedo": "textures/card_reeds.albedo.png",
+      "normal": "textures/card_reeds.normal.png"
+    },
+    {
+      "id": "card_grass_meadow",
+      "color": "#5a7a32",
+      "albedo": "textures/card_grass_meadow.albedo.png",
+      "normal": "textures/card_grass_meadow.normal.png"
+    },
+    {
+      "id": "card_grass_dry",
+      "color": "#8a8044",
+      "albedo": "textures/card_grass_dry.albedo.png",
+      "normal": "textures/card_grass_dry.normal.png"
+    },
+    {
+      "id": "card_grass_forest",
+      "color": "#3e5a2a",
+      "albedo": "textures/card_grass_forest.albedo.png",
+      "normal": "textures/card_grass_forest.normal.png"
+    },
+    {
+      "id": "card_flowers",
+      "color": "#5a7a32",
+      "albedo": "textures/card_flowers.albedo.png",
+      "normal": "textures/card_flowers.normal.png"
+    }
+  ]
+}

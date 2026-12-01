@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>World editor</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="../../ui/tool.css" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <a class="home" href="/">◂</a>
+      <h1>World editor</h1>
+      <div class="bar-group">
+        <button id="save">Save recipe</button>
+        <button id="build" title="generate the terrain and every cave mesh and write them for the game">Build geometry</button>
+        <button id="bake" title="bake every static light into the terrain and every cave mesh">Bake lights</button>
+      </div>
+      <div class="bar-group" id="sel-modes">
+        <span class="dim">select</span>
+        <button data-mode="object" title="1">Objects 1</button>
+        <button data-mode="edge" title="2">Edges 2</button>
+        <button data-mode="vertex" title="3">Vertices 3</button>
+      </div>
+      <div class="bar-group" id="xtools">
+        <span class="dim">tool</span>
+        <button data-xtool="select" title="Q">Select Q</button>
+        <button data-xtool="move" title="W">Move W</button>
+        <button data-xtool="rotate" title="E">Rotate E</button>
+        <button data-xtool="scale" title="R">Scale R</button>
+        <button data-xtool="pivot" title="D: place the pivot for rotate / scale">Pivot D</button>
+        <button id="pivot-reset" title="C: pivot back to the center of the selection">Center pivot</button>
+      </div>
+      <div class="bar-group">
+        <button id="play" class="play" title="play: walk/fly the world in 3D from the player start (Esc frees the mouse)">▶</button>
+        <label class="dim"><input id="show-terrain" type="checkbox" checked /> terrain</label>
+        <label class="dim"><input id="show-areas" type="checkbox" checked /> area colors</label>
+      </div>
+      <div id="badges" class="bar-group"></div>
+      <div id="info" class="status-line"></div>
+    </header>
+    <main class="layout">
+      <aside id="objects" class="objects"></aside>
+      <section class="center">
+        <canvas id="map"></canvas>
+        <canvas id="view3d" hidden></canvas>
+        <div id="hint" class="hint-bar"></div>
+      </section>
+      <aside id="props" class="props"></aside>
+    </main>
+    <div id="fatal" class="fatal" hidden></div>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,179 @@
+body {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+.dim {
+  color: var(--dim);
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+.bar h1 {
+  margin: 0;
+  font-size: 16px;
+}
+.bar .home {
+  color: var(--dim);
+  text-decoration: none;
+  font-size: 18px;
+}
+.bar-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#status {
+  flex: 1 1 260px;
+  text-align: right;
+}
+
+.layout {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 290px 1fr 320px;
+}
+
+.list,
+.params {
+  overflow-y: auto;
+  background: var(--panel);
+}
+.list {
+  border-right: 1px solid var(--line);
+}
+.params {
+  border-left: 1px solid var(--line);
+  padding: 12px 14px;
+}
+
+.group-title {
+  padding: 10px 12px 4px;
+  color: var(--dim);
+  text-transform: uppercase;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+}
+.row {
+  display: grid;
+  grid-template-columns: auto 40px 1fr;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  cursor: pointer;
+}
+.row:hover {
+  background: var(--panel2);
+}
+.row.current {
+  background: #3a3020;
+}
+.row canvas {
+  width: 40px;
+  height: 40px;
+  border-radius: 3px;
+  background: #000;
+}
+.row .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.row .badges {
+  display: flex;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.center {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 10px;
+  gap: 8px;
+}
+.preview-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+.modes {
+  display: flex;
+  gap: 2px;
+}
+.modes button.active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.stage {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+}
+#preview {
+  cursor: grab;
+  border-radius: 4px;
+}
+.hint {
+  margin: 0;
+}
+
+.params h2 {
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+.params .about {
+  color: var(--dim);
+  margin: 0 0 12px;
+}
+.field {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0;
+}
+.field .control {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+}
+.field input[type='range'] {
+  flex: 1;
+  min-width: 0;
+}
+.field input[type='number'] {
+  width: 70px;
+}
+.field input[type='color'] {
+  width: 48px;
+  height: 24px;
+  padding: 0 2px;
+}
+.messages {
+  margin-top: 14px;
+  color: var(--bad);
+  white-space: pre-wrap;
+}
+
+.fatal {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--bg);
+  color: var(--bad);
+  white-space: pre-wrap;
+  text-align: center;
+}

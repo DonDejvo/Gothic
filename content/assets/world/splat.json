@@ -1,0 +1,13 @@
+{
+  "format": "gothic-grid",
+  "version": 1,
+  "channels": 4,
+  "spacing": 2,
+  "origin": [
+    0,
+    0
+  ],
+  "width": 1025,
+  "height": 1025,
+  "type": "u8"
+}

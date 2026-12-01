@@ -1,0 +1,393 @@
+// Placed objects (trees, rocks, ...): CPU frustum culling with a BVH, GPU occlusion culling with the
+// Hi-Z pyramid + detail level (objectCull.wgsl), then drawIndexedIndirect: one per model for the meshes,
+// ONE for all impostors together.
+// See docs/models.md for the whole frame.
+//
+// Two detail levels per model:
+//   0 = the full mesh (object.wgsl, three variants: opaque, cutout = alpha-tested cards, triplanar = rocks)
+//   1 = the impostor beyond `impostorFrom` meters (impostor.wgsl: a camera-facing quad with baked views)
+// Draw order: opaque, cutout, triplanar, impostors (the ones with discard after the ones without).
+//
+// Object vertex layout (gen/models/meshBuilder.js): position float32x3, normal snorm8x4, uv float32x2,
+// extra uint8x4 (texture layer, wind, AO, flags) = 28 bytes.
+
+import { createShaderModule } from '../gpu/shaders.js';
+import { Bvh } from '../world/bvh.js';
+import { DEPTH_FORMAT } from './terrainPass.js';
+
+export const SHADINGS = ['opaque', 'cutout', 'triplanar'];
+const IMPOSTOR = SHADINGS.length; // pipeline index of the impostors
+const LIST_SLOT = 256; // dynamic uniform offsets must be multiples of 256
+
+/**
+ * @typedef {object} ObjectModel
+ * @property {string} id
+ * @property {number[]} sphere  center xyz + radius at scale 1
+ * @property {number[]} bounds  min xyz, max xyz at scale 1
+ * @property {import('../io/mesh.js').MeshData} mesh
+ * @property {'opaque' | 'cutout' | 'triplanar'} [shading]
+ * @property {number} impostorFrom  meters; Infinity = never (no impostor)
+ * @property {number} [impostorLayer]  layer in the impostor texture arrays (one per model group)
+ * @property {number[]} [impostorSphere]  sphere the impostor pictures were taken of (the group's first variant)
+ */
+
+export class ObjectPass {
+  /**
+   * @param {GPUDevice} device
+   * @param {GPUTextureFormat} colorFormat
+   * @param {import('./frame.js').FrameUniforms} frame
+   */
+  constructor(device, colorFormat, frame) {
+    this.device = device;
+    this.frame = frame;
+    this.count = 0;
+    this.candidateCount = 0;
+    /** debug numbers, refreshed a few times per second */
+    this.stats = { candidates: 0, visible: 0, perLevel: [0, 0], drawn: 0 };
+    this.settings = { occlusion: true, lodScale: 1 };
+
+    const cullModule = createShaderModule(device, 'objectCull.wgsl');
+    this.cullPipeline = device.createComputePipeline({ label: 'object cull', layout: 'auto', compute: { module: cullModule, entryPoint: 'cull' } });
+    this.cullParams = device.createBuffer({ label: 'cull params', size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.frameGroup = device.createBindGroup({
+      layout: this.cullPipeline.getBindGroupLayout(0),
+      entries: [{ binding: 0, resource: { buffer: frame.buffer } }],
+    });
+
+    const V = GPUShaderStage.VERTEX;
+    this.drawLayout = device.createBindGroupLayout({
+      label: 'objects',
+      entries: [
+        { binding: 0, visibility: V, buffer: { type: 'read-only-storage' } }, // instances
+        { binding: 1, visibility: V, buffer: { type: 'read-only-storage' } }, // visible lists
+        { binding: 2, visibility: V, buffer: { type: 'uniform', hasDynamicOffset: true } }, // list start
+        { binding: 3, visibility: V, buffer: { type: 'read-only-storage' } }, // models (impostors)
+      ],
+    });
+    const F = GPUShaderStage.FRAGMENT;
+    this.textureLayout = device.createBindGroupLayout({
+      label: 'object textures',
+      entries: [
+        { binding: 0, visibility: F, texture: { sampleType: 'float', viewDimension: '2d-array' } },
+        { binding: 1, visibility: F, texture: { sampleType: 'float', viewDimension: '2d-array' } },
+        { binding: 2, visibility: F, sampler: { type: 'filtering' } },
+      ],
+    });
+    this.sampler = device.createSampler({
+      addressModeU: 'repeat',
+      addressModeV: 'repeat',
+      magFilter: 'linear',
+      minFilter: 'linear',
+      mipmapFilter: 'linear',
+      maxAnisotropy: 4,
+    });
+    this.clampSampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear' });
+    this.textureGroup = null;
+    this.impostorGroup = null;
+
+    const layout = device.createPipelineLayout({ bindGroupLayouts: [frame.layout, this.drawLayout, this.textureLayout] });
+    const depthStencil = { format: DEPTH_FORMAT, depthWriteEnabled: true, depthCompare: /** @type {GPUCompareFunction} */ ('greater') };
+    const module = createShaderModule(device, 'object.wgsl');
+    this.pipelines = SHADINGS.map((name, i) =>
+      device.createRenderPipeline({
+        label: `objects ${name}`,
+        layout,
+        vertex: {
+          module,
+          entryPoint: 'vs',
+          constants: { SHADING: i },
+          buffers: [
+            {
+              arrayStride: 28,
+              attributes: [
+                { shaderLocation: 0, offset: 0, format: 'float32x3' },
+                { shaderLocation: 1, offset: 12, format: 'snorm8x4' },
+                { shaderLocation: 2, offset: 16, format: 'float32x2' },
+                { shaderLocation: 3, offset: 24, format: 'uint8x4' },
+              ],
+            },
+          ],
+        },
+        fragment: { module, entryPoint: 'fs', constants: { SHADING: i }, targets: [{ format: colorFormat }] },
+        primitive: { topology: 'triangle-list', cullMode: 'back', frontFace: 'ccw' },
+        depthStencil,
+      }),
+    );
+    const impostorModule = createShaderModule(device, 'impostor.wgsl');
+    this.pipelines.push(
+      device.createRenderPipeline({
+        label: 'objects impostor',
+        layout,
+        vertex: { module: impostorModule, entryPoint: 'vs' },
+        fragment: { module: impostorModule, entryPoint: 'fs', targets: [{ format: colorFormat }] },
+        primitive: { topology: 'triangle-list', cullMode: 'none' },
+        depthStencil,
+      }),
+    );
+    // the impostor quad: 2 triangles from vertex_index 0..3 (no vertex buffer)
+    this.quadIndex = device.createBuffer({ label: 'impostor quad', size: 12, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
+    device.queue.writeBuffer(this.quadIndex, 0, new Uint16Array([0, 1, 2, 0, 2, 3]));
+    this.readback = null;
+    this.readbackBusy = false;
+    this.lastStats = 0;
+  }
+
+  /** Bind group of a texture pair (albedo + normal arrays). */
+  textureBindGroup(surface, sampler) {
+    return this.device.createBindGroup({
+      layout: this.textureLayout,
+      entries: [
+        { binding: 0, resource: surface.albedo.createView({ dimension: '2d-array' }) },
+        { binding: 1, resource: surface.normal.createView({ dimension: '2d-array' }) },
+        { binding: 2, resource: sampler },
+      ],
+    });
+  }
+
+  /**
+   * The object textures (models/textures.json loaded like the terrain's: albedo + normal arrays).
+   * @param {{ albedo: GPUTexture, normal: GPUTexture }} surface
+   */
+  setTextures(surface) {
+    this.textureGroup = this.textureBindGroup(surface, this.sampler);
+  }
+
+  /** The impostor atlases, one layer per model (color + coverage, normal + depth). */
+  setImpostors(surface) {
+    this.impostorGroup = this.textureBindGroup(surface, this.clampSampler);
+  }
+
+  /**
+   * Replace all objects.
+   * @param {Float32Array} placed  8 floats per object: x, y, z, yaw, scale, model index, 0, 0
+   * @param {ObjectModel[]} models
+   */
+  setObjects(placed, models) {
+    this.destroy();
+    const { device } = this;
+    const n = placed.length / 8;
+    this.count = n;
+    this.models = models;
+    if (!n || !models.length) return;
+
+    // boxes for the BVH: the model box turned by any yaw fits in a circle of its largest xz extent
+    const boxes = new Float32Array(n * 6);
+    for (let i = 0; i < n; i++) {
+      const [x, y, z, , s, m] = placed.subarray(i * 8, i * 8 + 6);
+      const b = models[m].bounds;
+      const rxz = Math.hypot(Math.max(-b[0], b[3]), Math.max(-b[2], b[5])) * s;
+      boxes.set([x - rxz, y + b[1] * s, z - rxz, x + rxz, y + b[4] * s, z + rxz], i * 6);
+    }
+    this.bvh = new Bvh(boxes);
+    this.candidates = new Uint32Array(n);
+
+    // instances in BVH order (so a BVH slot = the instance index on the GPU)
+    const data = new ArrayBuffer(n * 32);
+    const f = new Float32Array(data);
+    const u = new Uint32Array(data);
+    const perModel = new Array(models.length).fill(0);
+    for (let k = 0; k < n; k++) {
+      const src = this.bvh.order[k] * 8;
+      f.set(placed.subarray(src, src + 5), k * 8);
+      u[k * 8 + 5] = placed[src + 5];
+      perModel[placed[src + 5]]++;
+    }
+    const storage = (bytes, label) => device.createBuffer({ label, size: Math.max(16, bytes), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    this.instances = storage(data.byteLength, 'object instances');
+    device.queue.writeBuffer(this.instances, 0, data);
+
+    // models (48 bytes, objects.wgsl Model): bounding sphere, impostor sphere, impostor distance + layer,
+    // where each level's list starts
+    const mdata = new ArrayBuffer(models.length * 48);
+    const mf = new Float32Array(mdata);
+    const mu = new Uint32Array(mdata);
+    let base = 0;
+    this.lists = []; // start of each draw's list: one per model (meshes), then the impostor list
+    models.forEach((m, i) => {
+      mf.set(m.sphere, i * 12);
+      mf.set(m.impostorSphere ?? m.sphere, i * 12 + 4);
+      mf[i * 12 + 8] = Number.isFinite(m.impostorFrom) ? m.impostorFrom : 1e9;
+      mf[i * 12 + 9] = m.impostorLayer ?? 0;
+      mu[i * 12 + 10] = base;
+      mu[i * 12 + 11] = perModel[i];
+      this.lists.push(base);
+      base += perModel[i];
+    });
+    // the shared impostor list: room for every object
+    this.impostorBase = base;
+    this.impostorDraw = models.length;
+    this.lists.push(base);
+    base += n;
+    this.modelBuffer = storage(mdata.byteLength, 'object models');
+    device.queue.writeBuffer(this.modelBuffer, 0, mdata);
+    this.visible = storage(base * 4, 'visible objects');
+    this.candidateBuffer = storage(n * 4, 'object candidates');
+
+    // indirect draw arguments, one per model + one for all impostors:
+    // index count, instance count (filled by the cull pass), 0, 0, 0
+    this.argsTemplate = new Uint32Array((models.length + 1) * 5);
+    this.draws = [];
+    models.forEach((m, i) => {
+      const mesh = m.mesh;
+      const vertex = device.createBuffer({ label: m.id, size: mesh.vertexData.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+      device.queue.writeBuffer(vertex, 0, mesh.vertexData);
+      const indexBytes = Math.ceil(mesh.indices.byteLength / 4) * 4;
+      const index = device.createBuffer({ label: `${m.id} indices`, size: indexBytes, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
+      const padded = new Uint8Array(indexBytes);
+      padded.set(new Uint8Array(mesh.indices.buffer, mesh.indices.byteOffset, mesh.indices.byteLength));
+      device.queue.writeBuffer(index, 0, padded);
+      const empty = perModel[i] === 0;
+      this.draws.push({ k: i, vertex, index, format: mesh.indices instanceof Uint16Array ? 'uint16' : 'uint32', pipeline: Math.max(0, SHADINGS.indexOf(m.shading ?? 'opaque')), empty });
+      this.argsTemplate[i * 5] = mesh.indices.length;
+    });
+    if (models.some((m) => Number.isFinite(m.impostorFrom))) {
+      this.draws.push({ k: this.impostorDraw, vertex: null, index: this.quadIndex, format: 'uint16', pipeline: IMPOSTOR, empty: false });
+      this.argsTemplate[this.impostorDraw * 5] = 6;
+    }
+    this.args = device.createBuffer({
+      label: 'object draw args',
+      size: this.argsTemplate.byteLength,
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
+    });
+
+    // one 256-byte slot per list: its start in `visible` (picked with a dynamic offset per draw)
+    const slots = new Uint32Array((this.lists.length * LIST_SLOT) / 4);
+    this.lists.forEach((start, k) => (slots[(k * LIST_SLOT) / 4] = start));
+    this.listInfo = device.createBuffer({ label: 'object lists', size: slots.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    device.queue.writeBuffer(this.listInfo, 0, slots);
+    this.drawGroup = device.createBindGroup({
+      layout: this.drawLayout,
+      entries: [
+        { binding: 0, resource: { buffer: this.instances } },
+        { binding: 1, resource: { buffer: this.visible } },
+        { binding: 2, resource: { buffer: this.listInfo, size: 16 } },
+        { binding: 3, resource: { buffer: this.modelBuffer } },
+      ],
+    });
+    this.cullGroup = null; // needs the Hi-Z texture: made in cull()
+    this.readback = device.createBuffer({ size: this.argsTemplate.byteLength, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+  }
+
+  /**
+   * CPU: BVH walk against the view frustum -> candidates for the GPU.
+   * @param {Float32Array} planes
+   * @param {number} planeCount
+   */
+  selectCandidates(planes, planeCount) {
+    if (!this.bvh) return;
+    this.candidateCount = this.bvh.queryFrustum(planes, planeCount, this.candidates);
+    this.device.queue.writeBuffer(this.candidateBuffer, 0, this.candidates, 0, this.candidateCount);
+  }
+
+  /**
+   * GPU: occlusion + detail level -> draw lists. Runs after the Hi-Z pyramid was built.
+   * @param {GPUCommandEncoder} encoder
+   * @param {import('./hiz.js').HiZ} hiz
+   * @param {number} width
+   * @param {number} height
+   */
+  cull(encoder, hiz, width, height) {
+    if (!this.count || !this.bvh) return;
+    const { device } = this;
+    device.queue.writeBuffer(this.args, 0, this.argsTemplate); // instance counts back to 0
+    const p = new ArrayBuffer(32);
+    new Uint32Array(p, 0, 3).set([this.candidateCount, hiz.mipCount, this.settings.occlusion ? 1 : 0]);
+    new Float32Array(p, 12, 3).set([this.settings.lodScale, width, height]);
+    new Uint32Array(p, 24, 2).set([this.impostorBase, this.impostorDraw]);
+    device.queue.writeBuffer(this.cullParams, 0, p);
+    if (!this.cullGroup || this.cullGroupHiz !== hiz.texture) {
+      this.cullGroupHiz = hiz.texture;
+      this.cullGroup = device.createBindGroup({
+        layout: this.cullPipeline.getBindGroupLayout(1),
+        entries: [
+          { binding: 0, resource: { buffer: this.instances } },
+          { binding: 1, resource: { buffer: this.modelBuffer } },
+          { binding: 2, resource: { buffer: this.candidateBuffer } },
+          { binding: 3, resource: { buffer: this.visible } },
+          { binding: 4, resource: { buffer: this.args } },
+          { binding: 5, resource: hiz.view },
+          { binding: 6, resource: { buffer: this.cullParams } },
+        ],
+      });
+    }
+    if (this.candidateCount) {
+      const pass = encoder.beginComputePass({ label: 'object cull' });
+      pass.setPipeline(this.cullPipeline);
+      pass.setBindGroup(0, this.frameGroup);
+      pass.setBindGroup(1, this.cullGroup);
+      const groups = Math.ceil(this.candidateCount / 64);
+      pass.dispatchWorkgroups(Math.min(groups, 65535), Math.ceil(groups / 65535));
+      pass.end();
+    }
+    // debug overlay: copy the counts back a few times per second
+    const now = performance.now();
+    if (!this.readbackBusy && now - this.lastStats > 300) {
+      this.lastStats = now;
+      this.readbackBusy = true;
+      this.pendingReadback = true;
+      encoder.copyBufferToBuffer(this.args, 0, /** @type {GPUBuffer} */ (this.readback), 0, this.argsTemplate.byteLength);
+    }
+  }
+
+  /** After the frame was submitted: read the counts copied in cull() (debug only, never waited on). */
+  afterSubmit() {
+    if (!this.pendingReadback || !this.readback) return;
+    this.pendingReadback = false;
+    const rb = this.readback;
+    const candidates = this.candidateCount;
+    rb.mapAsync(GPUMapMode.READ).then(
+      () => {
+        const a = new Uint32Array(rb.getMappedRange().slice(0));
+        rb.unmap();
+        const perLevel = [0, 0]; // meshes, impostors
+        let drawn = 0;
+        for (let k = 0; k < a.length / 5; k++) {
+          perLevel[k === a.length / 5 - 1 ? 1 : 0] += a[k * 5 + 1];
+          drawn += a[k * 5 + 1] ? 1 : 0;
+        }
+        this.stats = { candidates, visible: perLevel[0] + perLevel[1], perLevel, drawn };
+        this.readbackBusy = false;
+      },
+      () => (this.readbackBusy = false), // buffer destroyed meanwhile
+    );
+  }
+
+  /** @param {GPURenderPassEncoder} pass */
+  draw(pass) {
+    if (!this.count || !this.draws || !this.textureGroup) return 0;
+    let calls = 0;
+    for (let s = 0; s <= IMPOSTOR; s++) {
+      if (s === IMPOSTOR && !this.impostorGroup) break;
+      let set = false;
+      for (const d of this.draws) {
+        if (d.empty || d.pipeline !== s) continue;
+        if (!set) {
+          pass.setPipeline(this.pipelines[s]);
+          pass.setBindGroup(2, s === IMPOSTOR ? this.impostorGroup : this.textureGroup);
+          set = true;
+        }
+        pass.setBindGroup(1, this.drawGroup, [d.k * LIST_SLOT]);
+        if (d.vertex) pass.setVertexBuffer(0, d.vertex);
+        pass.setIndexBuffer(d.index, d.format);
+        pass.drawIndexedIndirect(this.args, d.k * 20);
+        calls++;
+      }
+    }
+    return calls;
+  }
+
+  destroy() {
+    for (const b of [this.instances, this.modelBuffer, this.visible, this.candidateBuffer, this.args, this.listInfo, this.readback]) b?.destroy();
+    for (const d of this.draws ?? []) {
+      if (!d.vertex) continue;
+      d.vertex.destroy();
+      d.index.destroy();
+    }
+    this.draws = null;
+    this.bvh = null;
+    this.count = 0;
+    this.candidateCount = 0;
+    this.readback = null;
+    this.readbackBusy = false;
+  }
+}

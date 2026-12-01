@@ -1,0 +1,167 @@
+// Parameter definitions of every model generator (like gen/materials/schemas.js for textures).
+// Pure data: used by the validator, the model lab UI and the generators (defaults).
+// Bump a generator's `version` whenever its output changes for the same parameters.
+
+import { buildTree } from './tree.js';
+import { buildRock } from './rock.js';
+import { buildWood } from './wood.js';
+import { buildPlant } from './plant.js';
+
+const num = (d, min, max, step = 0.01, about) => ({ type: 'number', default: d, min, max, step, about });
+const tex = (d, about) => ({ type: 'texture', default: d, about });
+const choice = (d, options) => ({ type: 'choice', default: d, options });
+const seed = { type: 'seed', default: 1 };
+
+/** @type {Record<string, { version: number, about: string, build: Function, params: Record<string, any> }>} */
+export const MODEL_SCHEMAS = {
+  tree: {
+    version: 2,
+    about: 'Trunk -> branches -> twigs -> foliage cards. Pines: branches only high up; spruces: from the ground, drooping; broadleaf: wide forked crown; dead: no cards, broken branches.',
+    build: buildTree,
+    params: {
+      seed,
+      height: num(16, 2, 40, 0.5, 'meters'),
+      trunkRadius: num(0.3, 0.05, 1.5, 0.01, 'meters at the bottom'),
+      trunkTaper: num(0.25, 0.05, 1, 0.01, 'top radius / bottom radius'),
+      flare: num(0.4, 0, 2, 0.05, 'extra width right at the roots'),
+      lean: num(0.6, 0, 4, 0.05, 'meters the top is off-center'),
+      gnarl: num(0.15, 0, 2, 0.01, 'meters of wobble along the trunk'),
+      sides: num(9, 4, 16, 1, 'trunk roundness'),
+      barkTexture: tex('bark_pine'),
+      barkTile: num(1.2, 0.2, 5, 0.1, 'meters per bark texture repeat'),
+      branchCount: num(14, 0, 60, 1),
+      whorl: num(1, 1, 8, 1, 'branches per ring (conifers 4-6, 1 = spiral)'),
+      branchStart: num(0.55, 0, 1, 0.01, 'lowest branch, fraction of the height'),
+      branchEnd: num(0.95, 0, 1, 0.01, 'highest branch'),
+      branchAngle: num(70, 0, 150, 1, 'degrees from vertical at the bottom of the crown'),
+      branchAngleTop: num(45, 0, 150, 1, 'degrees from vertical at the top'),
+      angleJitter: num(10, 0, 45, 1, 'degrees'),
+      branchLength: num(4, 0.2, 15, 0.1, 'meters at the bottom of the crown'),
+      branchLengthTop: num(1.5, 0.1, 15, 0.1, 'meters at the top'),
+      lengthCurve: num(1, 0.2, 4, 0.05, 'how fast length goes from bottom to top value'),
+      branchRadius: num(0.35, 0.05, 1, 0.01, 'branch radius / trunk radius there'),
+      branchWobble: num(0.15, 0, 1, 0.01),
+      droop: num(0.3, -1, 2, 0.05, 'branches bend down (negative = up)'),
+      upCurve: num(0, 0, 2, 0.05, 'tips curve back up (spruce)'),
+      broken: num(0, 0, 1, 0.01, 'share of short broken branches'),
+      twigCount: num(0, 0, 20, 1, 'side twigs per branch (0 = cards on the branches)'),
+      twigStart: num(0.3, 0, 1, 0.01),
+      twigAngle: num(50, 0, 90, 1, 'degrees'),
+      twigLength: num(0.35, 0.05, 1, 0.01, 'fraction of the branch length'),
+      cardTexture: tex('card_needles_pine', 'empty = no foliage'),
+      cardSize: num(1.6, 0.2, 6, 0.05, 'meters'),
+      cardDensity: num(2.5, 0, 12, 0.1, 'cards per meter of foliage-bearing branch'),
+      foliageStart: num(0.4, 0, 1, 0.01, 'cards from this fraction of each branch to its tip'),
+      foliageOnBranches: num(0, 0, 1, 1, '1 = also cards on branches that have twigs'),
+      cardLift: num(0.4, -1, 2, 0.05, 'cards point up this much more than their branch'),
+      topCards: num(4, 0, 16, 1, 'cards around the very top'),
+    },
+  },
+  rock: {
+    version: 2,
+    about: 'Boulders and rock chunks: noisy squashed sphere, flat bottom, optional facets. Textured from three sides (triplanar).',
+    build: buildRock,
+    params: {
+      seed,
+      size: num(2.5, 0.2, 20, 0.1, 'meters across'),
+      squash: num(0.65, 0.1, 2, 0.01, 'height / width'),
+      stretch: num(1.2, 0.3, 3, 0.01, 'length along x / width'),
+      roughness: num(0.3, 0, 1, 0.01),
+      bumpScale: num(1, 0.2, 4, 0.05, 'size of the bumps relative to the rock'),
+      facets: num(0.3, 0, 1, 0.01, '0 = smooth, 1 = flat faces and edges'),
+      flatBottom: num(0.5, 0, 1, 0.01),
+      sink: num(0.15, 0, 0.8, 0.01, 'how deep it sits in the ground'),
+      texture: tex('rock_grey'),
+      tileMeters: num(2, 0.2, 10, 0.1, 'meters per texture repeat'),
+    },
+  },
+  wood: {
+    version: 2,
+    about: 'Dead wood on the ground: stumps (with roots) and fallen logs (with branch stubs), cut ends show growth rings.',
+    build: buildWood,
+    params: {
+      seed,
+      kind: choice('stump', ['stump', 'log']),
+      length: num(0.6, 0.1, 20, 0.05, 'stump height / log length, meters'),
+      radius: num(0.35, 0.05, 1.5, 0.01, 'meters'),
+      flare: num(0.5, 0, 2, 0.05, 'stump: wider at the bottom'),
+      roots: num(5, 0, 10, 1, 'stump: roots'),
+      bend: num(0.3, 0, 2, 0.05, 'log: meters of bend'),
+      stubs: num(4, 0, 12, 1, 'log: broken branch stubs'),
+      barkTexture: tex('bark_pine'),
+      cutTexture: tex('wood_cut'),
+      barkTile: num(1, 0.2, 5, 0.1),
+    },
+  },
+  plant: {
+    version: 2,
+    about: 'Plants made of cards only: bush (dome of cards), fern (fronds leaning out), clump (reeds, grass tufts, flowers).',
+    build: buildPlant,
+    params: {
+      seed,
+      style: choice('clump', ['bush', 'fern', 'clump']),
+      cardTexture: tex('card_fern'),
+      count: num(8, 2, 40, 1, 'cards'),
+      cardSize: num(1, 0.1, 4, 0.05, 'meters'),
+      aspect: num(1, 0.3, 3, 0.05, 'clump: card height / width'),
+      height: num(1, 0.1, 5, 0.05, 'meters (wind, shading)'),
+      radius: num(0.5, 0, 4, 0.05, 'meters'),
+      tilt: num(45, 0, 85, 1, 'degrees from vertical (fern: lean of the fronds; clump: random lean)'),
+    },
+  },
+};
+
+/** "tree@1": stored in the manifest so a generator change marks its models stale. */
+export function modelGeneratorTag(name) {
+  return `model-${name}@${MODEL_SCHEMAS[name].version}`;
+}
+
+/** Parameters with defaults filled in. */
+export function resolveModelParams(generator, params) {
+  const schema = MODEL_SCHEMAS[generator];
+  if (!schema) throw new Error(`unknown model generator "${generator}"`);
+  const out = {};
+  for (const [key, def] of Object.entries(schema.params)) out[key] = params?.[key] ?? def.default;
+  return out;
+}
+
+/** Texture ids a model uses (bark, cards, rock, cut wood). */
+export function modelTextures(entry) {
+  const schema = MODEL_SCHEMAS[entry.generator];
+  if (!schema) return [];
+  const p = resolveModelParams(entry.generator, entry.params);
+  return Object.entries(schema.params).filter(([, d]) => d.type === 'texture').map(([k]) => p[k]).filter(Boolean);
+}
+
+/** @returns {{ errors: string[], warnings: string[] }} */
+export function checkModelParams(generator, params, at, textureIds) {
+  const errors = [];
+  const warnings = [];
+  const schema = MODEL_SCHEMAS[generator];
+  if (!schema) return { errors: [`${at}: unknown generator "${generator}"`], warnings };
+  for (const [key, value] of Object.entries(params ?? {})) {
+    const def = schema.params[key];
+    if (!def) {
+      warnings.push(`${at}: parameter "${key}" is not used by generator "${generator}"`);
+      continue;
+    }
+    if (def.type === 'seed' && !(Number.isInteger(value) && value >= 0)) errors.push(`${at}: ${key} must be an integer >= 0`);
+    if (def.type === 'choice' && !def.options.includes(value)) errors.push(`${at}: ${key} must be one of ${def.options.join(', ')}`);
+    if (def.type === 'number' && !(typeof value === 'number' && value >= def.min && value <= def.max)) errors.push(`${at}: ${key} must be a number in ${def.min}..${def.max}`);
+    if (def.type === 'texture' && value && textureIds && !textureIds.has(value)) errors.push(`${at}: ${key}: unknown texture "${value}"`);
+  }
+  return { errors, warnings };
+}
+
+/**
+ * Build the mesh of one model (one full-detail mesh; far away the game shows its baked impostor).
+ * @param {{ id: string, generator: string, params: object }} entry  models.json entry (one variant)
+ * @param {(id: string) => number} layerOf  texture id -> layer in models/textures.json
+ * @returns {import('../../engine/io/mesh.js').MeshData}
+ */
+export function buildModelMesh(entry, layerOf) {
+  const schema = MODEL_SCHEMAS[entry.generator];
+  if (!schema) throw new Error(`model "${entry.id}": unknown generator "${entry.generator}"`);
+  const p = resolveModelParams(entry.generator, entry.params);
+  return schema.build(p, layerOf).build();
+}

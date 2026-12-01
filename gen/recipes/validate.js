@@ -1,0 +1,238 @@
+// Checks recipe files against docs/formats.md. Returns readable messages instead of throwing,
+// so editors can show all problems at once.
+//
+// errors   = the file can't be generated as-is
+// warnings = probably a mistake, but generation still works
+
+import { distanceToSegment, findSelfIntersection, pointInPolygon } from '../../engine/math/polygon.js';
+import { checkParams } from '../materials/schemas.js';
+import { LIMITS } from '../terrain/prepare.js';
+
+function insideOrOnEdge(x, z, poly) {
+  if (pointInPolygon(x, z, poly)) return true;
+  return poly.some((p, i) => distanceToSegment(x, z, p, poly[(i + 1) % poly.length]) < 0.01);
+}
+
+const ID = /^[a-z0-9_]+$/;
+const COLOR = /^#[0-9a-fA-F]{6}$/;
+
+function report() {
+  const errors = [];
+  const warnings = [];
+  return { errors, warnings, err: (m) => errors.push(m), warn: (m) => warnings.push(m) };
+}
+
+function checkHeader(r, file, format) {
+  if (file?.format !== format) r.err(`format must be "${format}"`);
+  if (file?.version !== 1) r.err(`version must be 1`);
+}
+
+function checkIds(r, list, where) {
+  const seen = new Set();
+  for (const item of list ?? []) {
+    if (typeof item.id !== 'string' || !ID.test(item.id)) r.err(`${where}: bad id ${JSON.stringify(item.id)}`);
+    else if (seen.has(item.id)) r.err(`${where}: duplicate id "${item.id}"`);
+    seen.add(item.id);
+  }
+  return seen;
+}
+
+const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+const isPoint = (p, n) => Array.isArray(p) && p.length === n && p.every(isNum);
+
+/** @param {any} lib  textures.json */
+export function validateTextures(lib) {
+  const r = report();
+  checkHeader(r, lib, 'gothic-textures');
+  if (!isNum(lib.size) || lib.size < 16 || (lib.size & (lib.size - 1)) !== 0) r.err('size must be a power of two >= 16');
+  checkIds(r, lib.textures, 'textures');
+  if ((lib.textures ?? []).length > LIMITS.textures) r.err(`too many textures (max ${LIMITS.textures})`);
+  for (const t of lib.textures ?? []) {
+    const at = `texture "${t.id}"`;
+    if (typeof t.group !== 'string') r.err(`${at}: missing group`);
+    const p = checkParams(t.generator, t.params, at);
+    p.errors.forEach(r.err);
+    p.warnings.forEach(r.warn);
+  }
+  return r;
+}
+
+/**
+ * @param {any} tt   terrain-types.json
+ * @param {any} lib  textures.json (for reference checks)
+ */
+export function validateTerrainTypes(tt, lib) {
+  const r = report();
+  checkHeader(r, tt, 'gothic-terrain-types');
+  const textureIds = new Set((lib?.textures ?? []).map((t) => t.id));
+  const texRef = (id, at) => {
+    if (!textureIds.has(id)) r.err(`${at}: unknown texture "${id}"`);
+  };
+  const typeIds = checkIds(r, tt.types, 'types');
+  if ((tt.types ?? []).length > LIMITS.types) r.err(`too many terrain types (max ${LIMITS.types})`);
+  for (const t of tt.types ?? []) {
+    const at = `type "${t.id}"`;
+    if (!COLOR.test(t.color ?? '')) r.err(`${at}: bad color`);
+    if (!Array.isArray(t.textures) || t.textures.length === 0) r.err(`${at}: needs at least one texture`);
+    for (const pair of t.textures ?? []) {
+      if (!Array.isArray(pair) || pair.length !== 2 || !isNum(pair[1]) || pair[1] <= 0) {
+        r.err(`${at}: textures entries must be [id, weight > 0]`);
+        continue;
+      }
+      texRef(pair[0], at);
+    }
+    if (!isNum(t.variationScale) || t.variationScale <= 0) r.err(`${at}: variationScale must be > 0`);
+    checkDetail(r, t.detail, at);
+    if (t.underground !== undefined && !typeIds.has(t.underground)) r.err(`${at}: underground type "${t.underground}" does not exist`);
+    for (const s of t.scatter ?? []) {
+      if (typeof s.model !== 'string') r.err(`${at}: scatter rules need a model id`);
+      if (!isNum(s.density) || s.density < 0) r.err(`${at}: scatter "${s.model}": density must be >= 0 (objects per 1000 m²)`);
+      if (s.scale !== undefined && !(Array.isArray(s.scale) && s.scale.length === 2 && s.scale.every(isNum) && s.scale[0] > 0 && s.scale[0] <= s.scale[1])) r.err(`${at}: scatter "${s.model}": scale must be [min, max]`);
+      if (s.maxSlope !== undefined && !isNum(s.maxSlope)) r.err(`${at}: scatter "${s.model}": maxSlope must be a number (degrees)`);
+    }
+  }
+  if (tt.slope) {
+    texRef(tt.slope.texture, 'slope');
+    if (!(tt.slope.fromDeg < tt.slope.toDeg)) r.err('slope: fromDeg must be < toDeg');
+  } else r.err('missing slope');
+  return r;
+}
+
+function checkDetail(r, detail, at) {
+  if (detail === undefined) return;
+  if (!isNum(detail.amplitude) || detail.amplitude < 0) r.err(`${at}: detail.amplitude must be >= 0`);
+  if (!isNum(detail.scale) || detail.scale <= 0) r.err(`${at}: detail.scale must be > 0`);
+}
+
+function checkPolygon(r, poly, size, at) {
+  if (!Array.isArray(poly) || poly.length < 3 || !poly.every((p) => isPoint(p, 2))) {
+    r.err(`${at}: polygon needs >= 3 points [x, z]`);
+    return false;
+  }
+  for (const [x, z] of poly) if (x < 0 || z < 0 || x > size || z > size) r.err(`${at}: point [${x}, ${z}] outside the world`);
+  const cross = findSelfIntersection(poly);
+  if (cross) r.err(`${at}: polygon edges ${cross[0]} and ${cross[1]} cross`);
+  return true;
+}
+
+/**
+ * @param {any} world  world.json
+ * @param {any} tt     terrain-types.json (for reference checks)
+ */
+export function validateWorld(world, tt) {
+  const r = report();
+  checkHeader(r, world, 'gothic-world');
+  const size = world.size;
+  if (size !== 2048) r.err('size must be 2048');
+  if (!isNum(world.seed)) r.err('seed must be a number');
+  if ((world.areas ?? []).length > LIMITS.areas) r.err(`too many areas (max ${LIMITS.areas})`);
+  const types = new Set((tt?.types ?? []).map((t) => t.id));
+
+  // ids are shared across all objects so references are never ambiguous
+  const all = [...(world.areas ?? []), ...(world.lines ?? []), ...(world.caves ?? []), ...(world.lights ?? []), ...(world.players ?? []), ...(world.empties ?? []), ...(world.collections ?? [])];
+  checkIds(r, all, 'world');
+
+  for (const a of world.areas ?? []) {
+    const at = `area "${a.id}"`;
+    if (!types.has(a.type)) r.err(`${at}: unknown terrain type "${a.type}"`);
+    const polyOk = checkPolygon(r, a.polygon, size, at);
+    if (!Array.isArray(a.heights) || a.heights.length === 0) r.err(`${at}: needs at least one height point`);
+    for (const h of a.heights ?? []) {
+      if (!isPoint(h, 3)) {
+        r.err(`${at}: height points must be [x, z, height]`);
+        continue;
+      }
+      if (polyOk && !insideOrOnEdge(h[0], h[1], a.polygon)) r.warn(`${at}: height point [${h}] is outside the polygon`);
+    }
+    if (!isNum(a.edge) || a.edge < 0) r.err(`${at}: edge must be >= 0`);
+    checkDetail(r, a.detail, at);
+  }
+
+  for (const l of world.lines ?? []) {
+    const at = `line "${l.id}"`;
+    if (!types.has(l.type)) r.err(`${at}: unknown terrain type "${l.type}"`);
+    if (!Array.isArray(l.points) || l.points.length < 2 || !l.points.every((p) => isPoint(p, 2))) r.err(`${at}: needs >= 2 points [x, z]`);
+    if (!isNum(l.width) || l.width <= 0) r.err(`${at}: width must be > 0`);
+    if (!isNum(l.edge) || l.edge < 0) r.err(`${at}: edge must be >= 0`);
+    if (!isNum(l.flatten) || l.flatten < 0 || l.flatten > 1) r.err(`${at}: flatten must be 0..1`);
+    if (!isNum(l.carve)) r.err(`${at}: carve must be a number`);
+  }
+
+  for (const c of world.caves ?? []) {
+    const at = `cave "${c.id}"`;
+    if (!isNum(c.seed)) r.err(`${at}: seed must be a number`);
+    const nodeIds = checkIds(r, c.nodes, `${at} nodes`);
+    if (!c.nodes?.length) r.err(`${at}: needs at least one node`);
+    for (const n of c.nodes ?? []) {
+      if (!isPoint(n.p, 3)) r.err(`${at} node "${n.id}": p must be [x, y, z]`);
+      if (!isNum(n.r) || n.r <= 0) r.err(`${at} node "${n.id}": r must be > 0`);
+      if (n.floor !== undefined && !(n.floor >= 0 && n.floor <= 1)) r.err(`${at} node "${n.id}": floor must be 0..1`);
+    }
+    for (const t of c.tunnels ?? []) {
+      if (!nodeIds.has(t.from) || !nodeIds.has(t.to)) r.err(`${at}: tunnel ${t.from} -> ${t.to} references a missing node`);
+      if (t.from === t.to) r.err(`${at}: tunnel connects "${t.from}" to itself`);
+      if (!isNum(t.r) || t.r <= 0) r.err(`${at}: tunnel ${t.from} -> ${t.to}: r must be > 0`);
+      for (const p of t.via ?? []) if (!isPoint(p, 3)) r.err(`${at}: tunnel via points must be [x, y, z]`);
+    }
+    if (!c.entrances?.length) r.warn(`${at}: no entrance (unreachable cave)`);
+    for (const e of c.entrances ?? []) {
+      if (!nodeIds.has(e.node)) r.err(`${at}: entrance references missing node "${e.node}"`);
+      if (!isPoint(e.at, 2)) r.err(`${at}: entrance "at" must be [x, z]`);
+      if (!isNum(e.r) || e.r <= 0) r.err(`${at}: entrance r must be > 0`);
+    }
+    // every node reachable from an entrance?
+    const adj = new Map([...nodeIds].map((id) => [id, []]));
+    for (const t of c.tunnels ?? []) {
+      adj.get(t.from)?.push(t.to);
+      adj.get(t.to)?.push(t.from);
+    }
+    const seen = new Set();
+    const stack = (c.entrances ?? []).map((e) => e.node).filter((id) => nodeIds.has(id));
+    while (stack.length) {
+      const id = stack.pop();
+      if (seen.has(id)) continue;
+      seen.add(id);
+      stack.push(...(adj.get(id) ?? []));
+    }
+    for (const id of nodeIds) if (c.entrances?.length && !seen.has(id)) r.warn(`${at}: node "${id}" not connected to any entrance`);
+    checkDetail(r, c.roughness, `${at} roughness`);
+  }
+
+  for (const l of world.lights ?? []) {
+    const at = `light "${l.id}"`;
+    if (!isPoint(l.p, 3)) r.err(`${at}: p must be [x, y, z]`);
+    if (!COLOR.test(l.color ?? '')) r.err(`${at}: color must be "#rrggbb"`);
+    if (!isNum(l.intensity) || l.intensity < 0) r.err(`${at}: intensity must be >= 0`);
+    if (!isNum(l.range) || l.range <= 0) r.err(`${at}: range must be > 0`);
+  }
+  if ((world.players ?? []).length > 1) r.err('only one player start allowed');
+  for (const em of world.empties ?? []) if (!isPoint(em.p, 3)) r.err(`empty "${em.id}": p must be [x, y, z]`);
+  for (const pl of world.players ?? []) {
+    const at = `player "${pl.id}"`;
+    if (!isPoint(pl.p, 3)) r.err(`${at}: p must be [x, y, z]`);
+    if (pl.yaw !== undefined && !isNum(pl.yaw)) r.err(`${at}: yaw must be a number (degrees)`);
+  }
+  for (const o of all) {
+    if (o.yFromParent !== undefined && typeof o.yFromParent !== 'boolean') r.err(`"${o.id}": yFromParent must be true or false`);
+    if (o.yOffset !== undefined && !isNum(o.yOffset)) r.err(`"${o.id}": yOffset must be a number`);
+  }
+
+  // parents: must exist, and following parents must never come back to the start (a cycle)
+  const byId = new Map(all.map((o) => [o.id, o]));
+  for (const o of all) {
+    if (o.parent === undefined) continue;
+    if (!byId.has(o.parent)) {
+      r.err(`"${o.id}": parent "${o.parent}" does not exist`);
+      continue;
+    }
+    const seen = new Set([o.id]);
+    for (let p = byId.get(o.parent); p; p = p.parent ? byId.get(p.parent) : undefined) {
+      if (seen.has(p.id)) {
+        r.err(`"${o.id}": parent chain loops back to itself`);
+        break;
+      }
+      seen.add(p.id);
+    }
+  }
+  return r;
+}

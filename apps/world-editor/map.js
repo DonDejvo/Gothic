@@ -1,0 +1,1438 @@
+// Top-down map: draws the terrain shading and every object of world.json, and handles editing with
+// the mouse. Coordinates: world x to the right, world z down (north at the top), 1 unit = 1 m.
+//
+// Mouse: the LEFT button does what the active tool does, the RIGHT (or middle) button always pans,
+// the wheel zooms.
+//   Tools:  Q select (click / drag a rectangle; Shift adds, Ctrl removes)
+//           W move, E rotate, R scale: drag anywhere to transform the selection
+//           (pressing on something unselected selects it first). X / Z lock an axis while dragging,
+//           Ctrl snaps, Esc cancels.
+//           D pivot: click / drag places the center for rotate and scale (C: back to the middle).
+//   T: with a cave chamber selected, extrude a new chamber + tunnel from it: it follows the mouse,
+//      a click places it, Esc cancels.
+//   Selection modes: 1 objects, 2 edges, 3 vertices.
+
+import { evalHeightModel, fitHeightModel } from '@gen/terrain/heightModel.js';
+import { beginDrag, edit, emit, hooks, listOf, partArray, redo, select, selected, setTool, store, undo, uniqueId } from './store.js';
+import {
+  allObjects, edgesInRect, edgesOf, getPoint, modeSet, nearestEdge, nearestPoint, objectKey, parseKey, partTypeOf, pivot,
+  pointKey, pointsInRect, pointsOf, pruneSelection, setPoint, transformKeys, CHILD_LISTS, isChildPointKey,
+  pointsNear, edgesNear, isCollection, withDescendants,
+} from './geometry.js';
+import { alignToParents, terrainAt } from './parentHeight.js';
+
+const WORLD = 2048;
+const HANDLE = 7; // px
+const ACCENT = '#f0b54a';
+const SELECTED = '#ffcf6a';
+const TOOL_KEYS = { q: 'select', w: 'move', e: 'rotate', r: 'scale', d: 'pivot' };
+const CURSORS = { select: 'crosshair', move: 'move', rotate: 'grab', scale: 'nwse-resize', pivot: 'cell' };
+
+hooks.prune = pruneSelection;
+// "y follows parent" (parentHeight.js), with the exact terrain height (groundAt rounds to 0.5 m)
+hooks.settle = () => alignToParents(terrainAt);
+
+export class MapView {
+  /** @param {HTMLCanvasElement} canvas */
+  constructor(canvas, { onStatus }) {
+    this.canvas = canvas;
+    this.ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
+    this.onStatus = onStatus;
+    this.view = { cx: WORLD / 2, cz: WORLD / 2, scale: 0.35 }; // scale = screen px per meter
+    /** @type {HTMLCanvasElement | null} */
+    this.shade = null;
+    this.showTerrain = true;
+    this.showAreas = true;
+    this.mouse = { x: 0, z: 0, sx: 0, sy: 0 };
+    this.ctrl = false;
+    this.drag = null;
+    /** running move/rotate/scale drag, see startTransform */
+    this.xform = null;
+    this.pending = false;
+    this.fitted = false;
+
+    new ResizeObserver(() => this.resize()).observe(canvas);
+    canvas.addEventListener('pointerdown', (e) => this.onDown(e));
+    canvas.addEventListener('pointermove', (e) => this.onMove(e));
+    canvas.addEventListener('pointerup', (e) => this.onUp(e));
+    canvas.addEventListener('dblclick', (e) => this.onDouble(e));
+    canvas.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    addEventListener('keydown', (e) => this.onKey(e));
+    store.listeners.add(() => this.requestDraw());
+    this.setTool(store.xtool);
+  }
+
+  // ------------------------------------------------------------ view
+
+  resize() {
+    const r = this.canvas.getBoundingClientRect();
+    this.canvas.width = Math.max(1, Math.round(r.width * devicePixelRatio));
+    this.canvas.height = Math.max(1, Math.round(r.height * devicePixelRatio));
+    if (!this.fitted && r.width > 0) {
+      this.view.scale = (Math.min(r.width, r.height) * devicePixelRatio * 0.95) / WORLD;
+      this.fitted = true;
+    }
+    this.requestDraw();
+  }
+
+  toScreen(x, z) {
+    return [(x - this.view.cx) * this.view.scale + this.canvas.width / 2, (z - this.view.cz) * this.view.scale + this.canvas.height / 2];
+  }
+
+  toWorld(sx, sy) {
+    return [(sx - this.canvas.width / 2) / this.view.scale + this.view.cx, (sy - this.canvas.height / 2) / this.view.scale + this.view.cz];
+  }
+
+  /** Visible world rectangle [x0, z0, x1, z1]. */
+  viewRect() {
+    const [x0, z0] = this.toWorld(0, 0);
+    const [x1, z1] = this.toWorld(this.canvas.width, this.canvas.height);
+    return [x0, z0, x1, z1];
+  }
+
+  eventPos(e) {
+    const r = this.canvas.getBoundingClientRect();
+    const sx = (e.clientX - r.left) * devicePixelRatio;
+    const sy = (e.clientY - r.top) * devicePixelRatio;
+    const [x, z] = this.toWorld(sx, sy);
+    return { sx, sy, x, z };
+  }
+
+  /** px -> meters at the current zoom */
+  px(n) {
+    return (n * devicePixelRatio) / this.view.scale;
+  }
+
+  /** @param {HTMLCanvasElement | null} shade */
+  setShade(shade) {
+    this.shade = shade;
+    this.requestDraw();
+  }
+
+  requestDraw() {
+    if (this.pending) return;
+    this.pending = true;
+    requestAnimationFrame(() => {
+      this.pending = false;
+      this.draw();
+    });
+  }
+
+  // ------------------------------------------------------------ drawing
+
+  draw() {
+    const { ctx, canvas } = this;
+    const dpr = devicePixelRatio;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#0e0d0a';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    if (!store.world) return;
+
+    const [x0, y0] = this.toScreen(0, 0);
+    const [x1, y1] = this.toScreen(WORLD, WORLD);
+    ctx.fillStyle = '#26221b';
+    ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+    if (this.shade && this.showTerrain) {
+      ctx.imageSmoothingEnabled = this.view.scale < 2;
+      ctx.drawImage(this.shade, x0, y0, x1 - x0, y1 - y0);
+    }
+
+    const typeColor = new Map(store.types.types.map((t) => [t.id, t.color]));
+    ctx.lineCap = ctx.lineJoin = 'round';
+
+    for (const a of listOf('area')) {
+      const color = typeColor.get(a.type) ?? '#ff00ff';
+      this.path(a.polygon, true);
+      if (this.showAreas) {
+        ctx.globalAlpha = this.showTerrain && this.shade ? 0.3 : 0.75;
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+      ctx.lineWidth = 1 * dpr;
+      ctx.strokeStyle = color;
+      ctx.stroke();
+    }
+
+    for (const l of listOf('line')) {
+      this.path(l.points, false);
+      ctx.lineWidth = Math.max(2 * dpr, l.width * this.view.scale);
+      ctx.strokeStyle = typeColor.get(l.type) ?? '#ff00ff';
+      ctx.stroke();
+    }
+
+    for (const c of listOf('cave')) {
+      const nodes = new Map(c.nodes.map((n) => [n.id, n]));
+      ctx.strokeStyle = 'rgba(200, 200, 200, 0.75)';
+      for (const t of c.tunnels ?? []) {
+        const a = nodes.get(t.from);
+        const b = nodes.get(t.to);
+        if (!a || !b) continue;
+        this.path([[a.p[0], a.p[2]], ...(t.via ?? []).map((v) => [v[0], v[2]]), [b.p[0], b.p[2]]], false);
+        ctx.lineWidth = Math.max(2 * dpr, t.r * 2 * this.view.scale);
+        ctx.stroke();
+      }
+      for (const n of c.nodes) {
+        const [sx, sy] = this.toScreen(n.p[0], n.p[2]);
+        ctx.beginPath();
+        ctx.arc(sx, sy, Math.max(4 * dpr, n.r * this.view.scale), 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(220, 220, 220, 0.2)';
+        ctx.fill();
+        ctx.lineWidth = 1.5 * dpr;
+        ctx.strokeStyle = '#d8d8d8';
+        ctx.stroke();
+        if (this.view.scale * n.r > 6 * dpr || store.selection?.id === c.id) this.label(`${n.id} y${n.p[1]}`, sx, sy - Math.max(6 * dpr, n.r * this.view.scale) - 4 * dpr);
+      }
+      for (const e of c.entrances ?? []) {
+        const n = nodes.get(e.node);
+        const [sx, sy] = this.toScreen(e.at[0], e.at[1]);
+        if (n) {
+          const [nx, ny] = this.toScreen(n.p[0], n.p[2]);
+          ctx.setLineDash([3 * dpr, 3 * dpr]);
+          ctx.strokeStyle = '#f0f0f0';
+          ctx.lineWidth = 1.5 * dpr;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(nx, ny);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        this.triangle(sx, sy, 7 * dpr, '#f0f0f0');
+      }
+    }
+
+    for (const a of listOf('area')) for (const [x, z] of a.heights) this.dot(x, z, 2.5 * dpr, 'rgba(255,255,255,0.6)');
+
+    // static lights: a dot in their color with rays; the range circle for the active one
+    for (const l of listOf('light')) {
+      const [sx, sy] = this.toScreen(l.p[0], l.p[2]);
+      if (store.selection?.kind === 'light' && store.selection.id === l.id) {
+        ctx.setLineDash([4 * dpr, 4 * dpr]);
+        ctx.lineWidth = 1 * dpr;
+        ctx.strokeStyle = l.color;
+        this.ring(l.p[0], l.p[2], l.range * this.view.scale);
+        ctx.setLineDash([]);
+      }
+      ctx.strokeStyle = l.color;
+      ctx.lineWidth = 1.5 * dpr;
+      ctx.beginPath();
+      for (let k = 0; k < 8; k++) {
+        const a = (k * Math.PI) / 4;
+        ctx.moveTo(sx + Math.cos(a) * 6 * dpr, sy + Math.sin(a) * 6 * dpr);
+        ctx.lineTo(sx + Math.cos(a) * 10 * dpr, sy + Math.sin(a) * 10 * dpr);
+      }
+      ctx.stroke();
+      this.dot(l.p[0], l.p[2], 4.5 * dpr, l.color, '#000');
+    }
+
+    // empties: a small cross in a circle (only a position, for grouping children)
+    for (const em of listOf('empty')) {
+      const [sx, sy] = this.toScreen(em.p[0], em.p[2]);
+      ctx.strokeStyle = '#e8e8e8';
+      ctx.lineWidth = 1.5 * dpr;
+      ctx.beginPath();
+      ctx.moveTo(sx - 8 * dpr, sy);
+      ctx.lineTo(sx + 8 * dpr, sy);
+      ctx.moveTo(sx, sy - 8 * dpr);
+      ctx.lineTo(sx, sy + 8 * dpr);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(sx, sy, 4 * dpr, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // player start: a circle with an arrow in the facing direction (yaw 0 = north = -z, 90 = east)
+    for (const pl of listOf('player')) {
+      const [sx, sy] = this.toScreen(pl.p[0], pl.p[2]);
+      const a = ((pl.yaw ?? 0) * Math.PI) / 180;
+      const fx = Math.sin(a);
+      const fy = -Math.cos(a);
+      ctx.fillStyle = '#3fbf5f';
+      ctx.strokeStyle = '#000';
+      ctx.lineWidth = 1.5 * dpr;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 6 * dpr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(sx + fx * 16 * dpr, sy + fy * 16 * dpr);
+      ctx.lineTo(sx + (fx * 7 - fy * 5) * dpr, sy + (fy * 7 + fx * 5) * dpr);
+      ctx.lineTo(sx + (fx * 7 + fy * 5) * dpr, sy + (fy * 7 - fx * 5) * dpr);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    this.drawActive();
+    this.drawSelection();
+    this.drawPivot();
+    this.drawTool();
+    this.drawMarquee();
+    this.drawInfo();
+  }
+
+  /** The active object (shown in the properties panel): blend band + height labels. */
+  drawActive() {
+    const { ctx } = this;
+    const sel = store.selection;
+    const obj = selected();
+    if (!sel || !obj) return;
+    if (sel.kind === 'area') {
+      const band = obj.edge;
+      if (band > 0) {
+        this.path(obj.polygon, true);
+        ctx.lineWidth = band * this.view.scale;
+        ctx.strokeStyle = 'rgba(240, 181, 74, 0.18)';
+        ctx.stroke();
+      }
+      if (sel.kind === 'area') {
+        obj.heights.forEach(([x, z, h], i) => {
+          const active = sel.part?.type === 'height' && sel.part.index === i;
+          this.dot(x, z, (active ? 6 : 4.5) * devicePixelRatio, active ? ACCENT : '#fff', '#000');
+          const [sx, sy] = this.toScreen(x, z);
+          this.label(`${h} m`, sx, sy - 9 * devicePixelRatio);
+        });
+      }
+    } else if (sel.kind === 'line') {
+      this.path(obj.points, false);
+      ctx.lineWidth = (obj.width + obj.edge * 2) * this.view.scale;
+      ctx.strokeStyle = 'rgba(240, 181, 74, 0.18)';
+      ctx.stroke();
+    }
+  }
+
+  drawSelection() {
+    const { ctx } = this;
+    const dpr = devicePixelRatio;
+    const mode = store.selMode;
+
+    if (mode === 'object') {
+      // a selected collection shows its members as selected
+      const shown = new Set();
+      for (const { kind, o } of allObjects()) {
+        if (!store.selObjects.has(objectKey(kind, o.id))) continue;
+        if (kind === 'collection') for (const id of withDescendants(o.id)) shown.add(id);
+        else shown.add(o.id);
+      }
+      for (const { kind, o } of allObjects()) {
+        if (!shown.has(o.id)) continue;
+        ctx.strokeStyle = SELECTED;
+        ctx.lineWidth = 2.5 * dpr;
+        if (kind === 'area') {
+          this.path(o.polygon, true);
+          ctx.stroke();
+        } else if (kind === 'line') {
+          this.path(o.points, false);
+          ctx.stroke();
+        } else if (kind === 'cave') {
+          for (const e of edgesOf(kind, o)) this.segment(e.ax, e.az, e.bx, e.bz);
+          for (const n of o.nodes) this.ring(n.p[0], n.p[2], Math.max(5 * dpr, n.r * this.view.scale));
+          for (const en of o.entrances ?? []) this.ring(en.at[0], en.at[1], 6 * dpr);
+        }
+        if (kind === 'light' || kind === 'player' || kind === 'empty') this.ring(o.p[0], o.p[2], 9 * dpr);
+      }
+      for (const k of store.selObjects) {
+        if (!isChildPointKey(k)) continue;
+        const p = getPoint(k);
+        ctx.strokeStyle = SELECTED;
+        ctx.lineWidth = 2.5 * dpr;
+        if (p) this.ring(p[0], p[1], 8 * dpr);
+      }
+      return;
+    }
+
+    // only what is on screen (looked up in the spatial grid)
+    const [x0, z0, x1, z1] = this.viewRect();
+    if (mode === 'edge') {
+      for (const e of edgesInRect(x0, z0, x1, z1)) {
+        const on = store.selEdges.has(e.key);
+        ctx.strokeStyle = on ? SELECTED : 'rgba(255,255,255,0.35)';
+        ctx.lineWidth = (on ? 3.5 : 1) * dpr;
+        this.segment(e.ax, e.az, e.bx, e.bz);
+      }
+      return;
+    }
+    for (const p of pointsInRect(x0, z0, x1, z1)) {
+      if (CHILD_LISTS.has(p.list)) continue; // height points and lights are objects, not vertices
+      const on = store.selVertices.has(p.key);
+      this.handle(p.x, p.z, on, p.list === 'heights' || p.list === 'nodes', on ? HANDLE : 4.5);
+    }
+  }
+
+  /** Blender-style pivot: a ring with a cross, orange when you placed it yourself. */
+  drawPivot() {
+    const p = pivot();
+    if (!p || store.tool.name !== 'select') return;
+    const { ctx } = this;
+    const dpr = devicePixelRatio;
+    const [sx, sy] = this.toScreen(p[0], p[1]);
+    const r = 8 * dpr;
+    ctx.lineWidth = 3 * dpr;
+    ctx.strokeStyle = 'rgba(0,0,0,0.7)';
+    this.pivotShape(sx, sy, r);
+    ctx.lineWidth = 1.5 * dpr;
+    ctx.strokeStyle = store.pivot ? ACCENT : '#fff';
+    this.pivotShape(sx, sy, r);
+
+    const t = this.xform;
+    if (t && (t.type === 'rotate' || t.type === 'scale')) {
+      // dashed line from the pivot to the mouse: rotate/scale are measured along it
+      ctx.setLineDash([4 * dpr, 4 * dpr]);
+      ctx.lineWidth = 1 * dpr;
+      ctx.strokeStyle = '#fff';
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(this.mouse.sx, this.mouse.sy);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    if (t?.axis) {
+      // the locked axis through the pivot (x red, z green, like Blender's x/y)
+      ctx.lineWidth = 1 * dpr;
+      ctx.strokeStyle = t.axis === 'x' ? '#e05050' : '#60c060';
+      ctx.beginPath();
+      if (t.axis === 'x') {
+        ctx.moveTo(0, sy);
+        ctx.lineTo(this.canvas.width, sy);
+      } else {
+        ctx.moveTo(sx, 0);
+        ctx.lineTo(sx, this.canvas.height);
+      }
+      ctx.stroke();
+    }
+  }
+
+  pivotShape(sx, sy, r) {
+    const { ctx } = this;
+    ctx.beginPath();
+    ctx.arc(sx, sy, r, 0, Math.PI * 2);
+    for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+      ctx.moveTo(sx + dx * r * 0.4, sy + dy * r * 0.4);
+      ctx.lineTo(sx + dx * r * 1.6, sy + dy * r * 1.6);
+    }
+    ctx.stroke();
+  }
+
+  drawTool() {
+    const t = store.tool;
+    if (t.name !== 'draw') return;
+    const { ctx } = this;
+    const dpr = devicePixelRatio;
+    const pts = [...t.points, [this.mouse.x, this.mouse.z]];
+    this.path(pts, t.kind !== 'line' && t.points.length >= 2);
+    ctx.setLineDash([5 * dpr, 4 * dpr]);
+    ctx.lineWidth = 1.5 * dpr;
+    ctx.strokeStyle = ACCENT;
+    ctx.stroke();
+    ctx.setLineDash([]);
+    t.points.forEach(([x, z], i) => this.handle(x, z, i === 0));
+  }
+
+  drawMarquee() {
+    const d = this.drag;
+    if (d?.type !== 'marquee') return;
+    const { ctx } = this;
+    const dpr = devicePixelRatio;
+    const x = Math.min(d.sx, this.mouse.sx);
+    const y = Math.min(d.sy, this.mouse.sy);
+    const w = Math.abs(this.mouse.sx - d.sx);
+    const h = Math.abs(this.mouse.sy - d.sy);
+    ctx.fillStyle = d.op === 'sub' ? 'rgba(255, 90, 70, 0.12)' : 'rgba(240, 181, 74, 0.12)';
+    ctx.fillRect(x, y, w, h);
+    ctx.setLineDash([5 * dpr, 3 * dpr]);
+    ctx.lineWidth = 1 * dpr;
+    ctx.strokeStyle = d.op === 'sub' ? '#ff6a50' : ACCENT;
+    ctx.strokeRect(x, y, w, h);
+    ctx.setLineDash([]);
+  }
+
+  drawInfo() {
+    const { ctx } = this;
+    const dpr = devicePixelRatio;
+    const { x, z } = this.mouse;
+    let text = `${store.xtool}  x ${x.toFixed(0)}  z ${z.toFixed(0)}`;
+    if (store.terrain && x >= 0 && z >= 0 && x <= WORLD && z <= WORLD) text += `  ground ${store.terrain.heightmap.sample(x, z).toFixed(1)} m`;
+    const n = modeSet().size;
+    if (n) text += `   ${n} ${{ object: ['object', 'objects'], edge: ['edge', 'edges'], vertex: ['vertex', 'vertices'] }[store.selMode][n > 1 ? 1 : 0]} selected`;
+    if (this.xform?.text) text += `   ${this.xform.text}`;
+    ctx.font = `${12 * dpr}px ui-monospace, Consolas, monospace`;
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.fillRect(8 * dpr, this.canvas.height - 26 * dpr, ctx.measureText(text).width + 12 * dpr, 20 * dpr);
+    ctx.fillStyle = '#ddd';
+    ctx.fillText(text, 14 * dpr, this.canvas.height - 12 * dpr);
+  }
+
+  path(points, closed) {
+    const { ctx } = this;
+    ctx.beginPath();
+    points.forEach(([x, z], i) => {
+      const [sx, sy] = this.toScreen(x, z);
+      if (i === 0) ctx.moveTo(sx, sy);
+      else ctx.lineTo(sx, sy);
+    });
+    if (closed) ctx.closePath();
+  }
+
+  segment(ax, az, bx, bz) {
+    const { ctx } = this;
+    const [x0, y0] = this.toScreen(ax, az);
+    const [x1, y1] = this.toScreen(bx, bz);
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+  }
+
+  ring(x, z, r) {
+    const { ctx } = this;
+    const [sx, sy] = this.toScreen(x, z);
+    ctx.beginPath();
+    ctx.arc(sx, sy, r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  handle(x, z, active, round = false, size = HANDLE) {
+    const { ctx } = this;
+    const [sx, sy] = this.toScreen(x, z);
+    const s = size * devicePixelRatio;
+    ctx.fillStyle = active ? SELECTED : '#fff';
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = 1 * devicePixelRatio;
+    ctx.beginPath();
+    if (round) ctx.arc(sx, sy, s / 2 + 0.5, 0, Math.PI * 2);
+    else ctx.rect(sx - s / 2, sy - s / 2, s, s);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  dot(x, z, r, fill, stroke) {
+    const { ctx } = this;
+    const [sx, sy] = this.toScreen(x, z);
+    ctx.beginPath();
+    ctx.arc(sx, sy, r, 0, Math.PI * 2);
+    ctx.fillStyle = fill;
+    ctx.fill();
+    if (stroke) {
+      ctx.lineWidth = 1 * devicePixelRatio;
+      ctx.strokeStyle = stroke;
+      ctx.stroke();
+    }
+  }
+
+  triangle(sx, sy, s, color) {
+    const { ctx } = this;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy - s);
+    ctx.lineTo(sx + s, sy + s * 0.8);
+    ctx.lineTo(sx - s, sy + s * 0.8);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = 1 * devicePixelRatio;
+    ctx.stroke();
+  }
+
+  label(text, sx, sy) {
+    const { ctx } = this;
+    const dpr = devicePixelRatio;
+    ctx.font = `${11 * dpr}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 3 * dpr;
+    ctx.strokeStyle = 'rgba(0,0,0,0.8)';
+    ctx.strokeText(text, sx, sy);
+    ctx.fillStyle = '#fff';
+    ctx.fillText(text, sx, sy);
+    ctx.textAlign = 'left';
+  }
+
+  // ------------------------------------------------------------ hit testing (all through the spatial grid)
+
+  /**
+   * What a click hits in the current selection mode: { key, active } or null.
+   * active = what the properties panel shows (object + clicked part).
+   */
+  hitInMode(pos, { cycle = false } = {}) {
+    if (store.selMode === 'vertex') {
+      const p = nearestPoint(pos.x, pos.z, this.px(HANDLE), { filter: (q) => !CHILD_LISTS.has(q.list) });
+      if (!p) return null;
+      const type = partTypeOf(p.list);
+      return { key: p.key, active: { kind: p.kind, id: p.id, part: type ? { type, index: p.index } : undefined } };
+    }
+    if (store.selMode === 'edge') {
+      const e = nearestEdge(pos.x, pos.z, this.px(6));
+      return e ? { key: e.key, active: { kind: e.kind, id: e.id } } : null;
+    }
+    const list = this.objectCandidates(pos);
+    if (!list.length) return null;
+    // not a select click (e.g. pressing W on the selection): keep what is already selected there
+    if (!cycle) return list.find((c) => store.selObjects.has(c.key)) ?? list[0];
+    // Clicking the same spot again (within a few pixels) while the previous pick is still the selection
+    // goes to the next candidate there: overlapping unrelated objects can all be reached.
+    const last = this.lastPick;
+    const [sx, sy] = this.toScreen(pos.x, pos.z);
+    const same = last && Math.hypot(last.sx - sx, last.sy - sy) < 5 * devicePixelRatio && store.selObjects.size === 1 && store.selObjects.has(last.key);
+    let pick = list[0];
+    if (same) {
+      const i = list.findIndex((c) => c.key === last.key);
+      if (i >= 0) pick = list[(i + 1) % list.length];
+    }
+    this.lastPick = { sx, sy, key: pick.key };
+    if (same && list.length > 1) this.onStatus(`${list.indexOf(pick) + 1} of ${list.length} objects here (click again for the next one).`);
+    return pick;
+  }
+
+  /**
+   * Object mode: everything a click at pos could select, best first, no duplicates.
+   * Works level by level: first the children of the current selection (height points of an area,
+   * objects parented to it) and its siblings, then top-level objects (anything hit counts as its
+   * top-level ancestor; collections are only folders, so their members count as top-level).
+   */
+  objectCandidates(pos) {
+    const out = [];
+    const seen = new Set();
+    const push = (c) => {
+      if (c && !seen.has(c.key)) {
+        seen.add(c.key);
+        out.push(c);
+      }
+    };
+    const ctx = this.childContext();
+    if (ctx.size) {
+      for (const h of pointsNear(pos.x, pos.z, this.px(HANDLE + 2), { filter: (p) => p.list === 'heights' && ctx.has(p.id) })) {
+        push({ key: h.key, active: { kind: 'area', id: h.id, part: { type: 'height', index: h.index } } });
+      }
+      for (const c of this.objectHits(pos, (id) => ctx.has(this.parentOf(id)))) push(c);
+    }
+    for (const hit of this.objectHits(pos, () => true)) {
+      const rootId = this.rootOf(hit.active.id);
+      if (rootId === hit.active.id) push(hit);
+      else {
+        const root = allObjects().find(({ o }) => o.id === rootId);
+        push(root ? { key: objectKey(root.kind, rootId), active: { kind: root.kind, id: rootId } } : hit);
+      }
+    }
+    return out;
+  }
+
+  /** Objects near pos (by edge, chamber circle or position point) whose id passes accept(id), closest first. */
+  objectHits(pos, accept) {
+    const r = this.px(25);
+    const hits = [];
+    for (const e of edgesNear(pos.x, pos.z, r, { objectOnly: true, filter: (ed) => accept(ed.id) })) {
+      hits.push({ d: e.d, key: objectKey(e.kind, e.id), active: { kind: e.kind, id: e.id } });
+    }
+    const pts = pointsNear(pos.x, pos.z, r, {
+      withRadius: true,
+      filter: (p) => accept(p.id) && ((p.kind === 'cave' && (p.list === 'nodes' || p.list === 'entrances')) || p.list === 'pos'),
+    });
+    for (const c of pts) {
+      const type = partTypeOf(c.list);
+      // points win ties against edges (a light sitting on an area border)
+      hits.push({ d: c.d - 1e-3, key: objectKey(c.kind, c.id), active: { kind: c.kind, id: c.id, part: type ? { type, index: c.index } : undefined } });
+    }
+    hits.sort((a, b) => a.d - b.d);
+    const seen = new Set();
+    return hits.filter((h) => !seen.has(h.key) && seen.add(h.key));
+  }
+
+  parentOf(id) {
+    return allObjects().find(({ o }) => o.id === id)?.o.parent;
+  }
+
+  /** Top-level ancestor; a collection doesn't count as a level (its members are top-level). */
+  rootOf(id) {
+    const seen = new Set();
+    let cur = id;
+    for (let p = this.parentOf(cur); p && !seen.has(p) && !isCollection(p); p = this.parentOf(cur)) {
+      seen.add(cur);
+      cur = p;
+    }
+    return cur;
+  }
+
+  /**
+   * Objects whose children can be clicked directly: the active object (its own children) and, if it
+   * is a child itself, its parent (its siblings). A selected height point counts as a child of its area.
+   */
+  childContext() {
+    const sel = store.selection;
+    if (store.selMode !== 'object' || !sel || !modeSet().size) return new Set();
+    const ctx = new Set([sel.id]);
+    const parent = this.parentOf(sel.id);
+    if (parent) ctx.add(parent);
+    return ctx;
+  }
+
+  /**
+   * T: extrude the selected cave chamber. A new chamber (same size, 3 m lower) connected by a tunnel
+   * appears at the mouse and follows it; a click confirms, Esc cancels (removes it again).
+   */
+  extrudeChamber() {
+    const sel = store.selection;
+    const cave = selected();
+    if (sel?.kind !== 'cave' || sel.part?.type !== 'node' || !cave) {
+      this.onStatus('Select a cave chamber first (T extrudes a new one from it).');
+      return;
+    }
+    if (this.xform) this.cancelTransform();
+    const from = cave.nodes[sel.part.index];
+    const ids = new Set(cave.nodes.map((n) => n.id));
+    let k = cave.nodes.length + 1;
+    while (ids.has(`n${k}`)) k++;
+    const id = `n${k}`;
+    const [x, z] = [Math.round(this.mouse.x), Math.round(this.mouse.z)];
+    edit(() => {
+      // one undo step: this snapshot is taken before the chamber exists
+      cave.nodes.push({ id, p: [x, from.p[1] - 3, z], r: from.r });
+      cave.tunnels ??= [];
+      cave.tunnels.push({ from: from.id, to: id, r: Math.min(2.5, from.r * 0.6) });
+    });
+    const index = cave.nodes.length - 1;
+    selectNewPoint('cave', cave.id, 'nodes', index);
+    const key = pointKey('cave', cave.id, 'nodes', index);
+    this.xform = {
+      type: 'move',
+      keys: [key],
+      startPos: new Map([[key, [x, z]]]),
+      pivot: [x, z],
+      startPivot: null,
+      mouse0: [x, z],
+      axis: null,
+      moved: true,
+      modal: true, // follows the mouse without a button held
+      extrude: { id, cave: cave.id, from: sel.part.index },
+      text: '',
+    };
+    this.onStatus(`Extruding chamber ${id} from ${from.id}: move the mouse, click to place it, Esc cancels.`);
+  }
+
+  // ------------------------------------------------------------ mouse
+
+  onDown(e) {
+    const pos = this.eventPos(e);
+    this.canvas.setPointerCapture(e.pointerId);
+    this.ctrl = e.ctrlKey || e.metaKey;
+
+    // right / middle button: always pan
+    if (e.button === 1 || e.button === 2) {
+      this.drag = { type: 'pan', sx: pos.sx, sy: pos.sy, cx: this.view.cx, cz: this.view.cz };
+      return;
+    }
+    if (e.button !== 0) return;
+    if (this.xform) {
+      // a running extrusion follows the mouse without a button held: a click confirms it
+      if (this.xform.modal) this.confirmTransform();
+      return;
+    }
+    const t = store.tool;
+    const x = Math.round(pos.x);
+    const z = Math.round(pos.z);
+
+    // a creation tool (new area / path / cave, add height point, ...) takes the click
+    if (t.name === 'draw') {
+      const first = t.points[0];
+      const closing = t.kind !== 'line' && t.points.length >= 3 && first && Math.hypot(first[0] - pos.x, first[1] - pos.z) <= this.px(HANDLE);
+      if (closing) this.finishDraw();
+      else {
+        t.points.push([x, z]);
+        this.requestDraw();
+      }
+      return;
+    }
+    if (t.name !== 'select') {
+      this.toolClick(t.name, x, z, pos);
+      return;
+    }
+
+    if (store.xtool === 'pivot') {
+      // pivot tool: the pivot jumps to the mouse and follows it while dragging
+      store.pivot = [Math.round(pos.x), Math.round(pos.z)];
+      this.drag = { type: 'pivot' };
+      this.requestDraw();
+      return;
+    }
+
+    const op = e.shiftKey ? 'add' : e.ctrlKey || e.metaKey ? 'sub' : 'replace';
+    if (store.xtool === 'select') {
+      // click = select, drag = rectangle; both decided on mouse up / move
+      this.drag = { type: 'select', sx: pos.sx, sy: pos.sy, x: pos.x, z: pos.z, op };
+      return;
+    }
+
+    // move / rotate / scale: transform the selection (pressing on something unselected selects it first)
+    const hit = this.hitInMode(pos);
+    const set = modeSet();
+    if (hit && !set.has(hit.key)) {
+      set.clear();
+      set.add(hit.key);
+      store.pivot = null;
+      select(hit.active);
+    }
+    if (!set.size) {
+      this.onStatus('Nothing selected: press on something to transform it, or Q to select first.');
+      return;
+    }
+    this.startTransform(store.xtool, pos);
+  }
+
+  onMove(e) {
+    const pos = this.eventPos(e);
+    this.mouse = pos;
+    this.ctrl = e.ctrlKey || e.metaKey;
+    const d = this.drag;
+    if (d?.type === 'pan') {
+      // panning also works during an extrusion (right mouse)
+      this.view.cx = d.cx - (pos.sx - d.sx) / this.view.scale;
+      this.view.cz = d.cz - (pos.sy - d.sy) / this.view.scale;
+      this.requestDraw();
+      return;
+    }
+    if (this.xform) {
+      this.updateTransform(pos);
+      return;
+    }
+    if (d?.type === 'pivot') {
+      store.pivot = [Math.round(pos.x), Math.round(pos.z)];
+    } else if (d?.type === 'select' && Math.hypot(pos.sx - d.sx, pos.sy - d.sy) > 3 * devicePixelRatio) {
+      d.type = 'marquee';
+    }
+    this.requestDraw();
+  }
+
+  onUp() {
+    const d = this.drag;
+    this.drag = null;
+    if (this.xform) {
+      // a drag transform ends with the button; an extrusion waits for a click
+      if (!this.xform.modal && d?.type !== 'pan') this.confirmTransform();
+      return;
+    }
+    if (d?.type === 'marquee') this.applyMarquee(d);
+    else if (d?.type === 'select') this.applyClick(d);
+    this.requestDraw();
+  }
+
+  /** Select tool, plain click: the thing under the mouse (Shift/Ctrl: toggle it). */
+  applyClick(d) {
+    const hit = this.hitInMode(d, { cycle: d.op === 'replace' });
+    const set = modeSet();
+    store.pivot = null;
+    if (d.op === 'replace') {
+      set.clear();
+      if (hit) set.add(hit.key);
+    } else if (hit) {
+      if (set.has(hit.key)) set.delete(hit.key);
+      else set.add(hit.key);
+    }
+    select(hit && set.has(hit.key) ? hit.active : set.size ? store.selection : null);
+  }
+
+  /** Select tool, rectangle: points inside / edges touching / objects with an edge touching. */
+  applyMarquee(d) {
+    const x0 = Math.min(d.x, this.mouse.x);
+    const x1 = Math.max(d.x, this.mouse.x);
+    const z0 = Math.min(d.z, this.mouse.z);
+    const z1 = Math.max(d.z, this.mouse.z);
+    const set = modeSet();
+    if (d.op === 'replace') set.clear();
+    store.pivot = null;
+    const found = new Set();
+    if (store.selMode === 'vertex') {
+      for (const p of pointsInRect(x0, z0, x1, z1)) if (!CHILD_LISTS.has(p.list)) found.add(p.key);
+    } else if (store.selMode === 'edge') {
+      for (const e of edgesInRect(x0, z0, x1, z1)) found.add(e.key);
+    } else {
+      // children of the current parent if a child is selected, otherwise top-level objects
+      const ctx = this.childContext();
+      const childLevel = [...store.selObjects].some((k) => isChildPointKey(k) || ctx.has(this.parentOf(parseKey(k).id)));
+      const kindOf = new Map(allObjects().map(({ kind, o }) => [o.id, kind]));
+      const take = (id) => {
+        if (childLevel) {
+          if (ctx.has(this.parentOf(id))) found.add(objectKey(kindOf.get(id), id));
+        } else {
+          const root = this.rootOf(id);
+          found.add(objectKey(kindOf.get(root), root));
+        }
+      };
+      for (const e of edgesInRect(x0, z0, x1, z1, { objectOnly: true })) take(e.id);
+      for (const p of pointsInRect(x0, z0, x1, z1)) {
+        if (p.list === 'heights') {
+          if (childLevel && ctx.has(p.id)) found.add(p.key);
+        } else if ((p.kind === 'cave' && (p.list === 'nodes' || p.list === 'entrances')) || p.list === 'pos') take(p.id);
+      }
+    }
+    for (const k of found) {
+      if (d.op === 'sub') set.delete(k);
+      else set.add(k);
+    }
+    if (!set.size) select(null);
+    else emit('selection');
+    this.onStatus(`${set.size} selected.`);
+  }
+
+  onDouble(e) {
+    const t = store.tool;
+    if (t.name === 'draw') {
+      // the two clicks of the double-click already added the same point twice
+      t.points.pop();
+      this.finishDraw();
+      return;
+    }
+    if (this.xform || store.xtool !== 'select') return;
+    // double-click on an edge of an area or path: insert a vertex there
+    const pos = this.eventPos(e);
+    const hit = nearestEdge(pos.x, pos.z, this.px(6), { filter: (ed) => ed.kind !== 'cave' });
+    if (!hit) return;
+    const obj = listOf(hit.kind).find((o) => o.id === hit.id);
+    const pts = obj.polygon ?? obj.points;
+    const list = obj.polygon ? 'polygon' : 'points';
+    const i = Number(hit.key.split('/').pop().split('-')[0]);
+    edit(() => pts.splice(i + 1, 0, [Math.round(pos.x), Math.round(pos.z)]));
+    // indices after the new point shifted: select just the new point
+    store.selMode = 'vertex';
+    store.selVertices.clear();
+    store.selVertices.add(pointKey(hit.kind, hit.id, list, i + 1));
+    store.pivot = null;
+    select({ kind: hit.kind, id: hit.id, part: { type: 'vertex', index: i + 1 } });
+    this.onStatus('Point inserted (switched to vertex mode).');
+  }
+
+  onWheel(e) {
+    e.preventDefault();
+    const pos = this.eventPos(e);
+    const factor = Math.exp(-e.deltaY * 0.0015);
+    this.view.scale = Math.min(40, Math.max(0.05, this.view.scale * factor));
+    // keep the point under the cursor in place
+    const [x, z] = this.toWorld(pos.sx, pos.sy);
+    this.view.cx += pos.x - x;
+    this.view.cz += pos.z - z;
+    this.requestDraw();
+  }
+
+  // ------------------------------------------------------------ tools, modes, selection helpers
+
+  /** @param {'select' | 'move' | 'rotate' | 'scale' | 'pivot'} tool */
+  setTool(tool) {
+    if (this.xform) this.cancelTransform();
+    store.xtool = tool;
+    this.canvas.style.cursor = CURSORS[tool];
+    emit('tool');
+    const help = {
+      select: 'Select (Q): click, or drag a rectangle. Shift adds, Ctrl removes.',
+      move: 'Move (W): drag to move the selection. X / Z lock an axis, Ctrl snaps to 10 m.',
+      rotate: 'Rotate (E): drag around the pivot (D places the pivot). Ctrl snaps to 15°.',
+      scale: 'Scale (R): drag away from / toward the pivot. X / Z: one axis only, Ctrl snaps to 0.1.',
+      pivot: 'Pivot (D): click or drag to place the center for rotate / scale. C puts it back in the middle of the selection.',
+    }[tool];
+    this.onStatus(help);
+  }
+
+  setSelMode(mode) {
+    if (this.xform) this.cancelTransform();
+    store.selMode = mode;
+    store.pivot = null;
+    emit('selection');
+    this.onStatus(`${{ object: 'Object', edge: 'Edge', vertex: 'Vertex' }[mode]} mode.`);
+  }
+
+  selectAll() {
+    const set = modeSet();
+    set.clear();
+    for (const { kind, o } of allObjects()) {
+      if (store.selMode === 'vertex') for (const p of pointsOf(kind, o)) !CHILD_LISTS.has(p.list) && set.add(p.key);
+      else if (store.selMode === 'edge') for (const e of edgesOf(kind, o)) set.add(e.key);
+      else set.add(objectKey(kind, o.id));
+    }
+    store.pivot = null;
+    emit('selection');
+  }
+
+  resetPivot() {
+    store.pivot = null;
+    emit('selection');
+  }
+
+  // ------------------------------------------------------------ move / rotate / scale (one mouse drag)
+
+  /** @param {'move' | 'rotate' | 'scale'} type */
+  startTransform(type, start) {
+    const keys = transformKeys();
+    if (!keys.length) return;
+    this.xform = {
+      type,
+      keys,
+      startPos: new Map(keys.map((k) => [k, /** @type {number[]} */ (getPoint(k))])),
+      pivot: /** @type {number[]} */ (pivot()),
+      startPivot: store.pivot,
+      mouse0: [start.x, start.z],
+      axis: null,
+      moved: false,
+      text: '',
+      // players being rotated turn with the rotation (their facing direction)
+      startYaw: new Map(listOf('player').filter((pl) => keys.includes(pointKey('player', pl.id, 'pos', 0))).map((pl) => [pl.id, pl.yaw ?? 0])),
+    };
+    beginDrag(); // one undo step for the whole drag
+  }
+
+  updateTransform(pos) {
+    const t = this.xform;
+    if (!t) return;
+    const [px, pz] = t.pivot;
+    const [m0x, m0z] = t.mouse0;
+    const snap = this.ctrl;
+    let fn;
+    if (t.type === 'move') {
+      let dx = pos.x - m0x;
+      let dz = pos.z - m0z;
+      if (t.axis === 'x') dz = 0;
+      if (t.axis === 'z') dx = 0;
+      const step = snap ? 10 : 1;
+      dx = Math.round(dx / step) * step;
+      dz = Math.round(dz / step) * step;
+      fn = (x, z) => [x + dx, z + dz];
+      t.delta = [dx, dz];
+      t.text = `move ${dx}, ${dz} m`;
+    } else if (t.type === 'rotate') {
+      let a = Math.atan2(pos.z - pz, pos.x - px) - Math.atan2(m0z - pz, m0x - px);
+      if (snap) a = Math.round(a / (Math.PI / 12)) * (Math.PI / 12);
+      const c = Math.cos(a);
+      const s = Math.sin(a);
+      fn = (x, z) => [px + (x - px) * c - (z - pz) * s, pz + (x - px) * s + (z - pz) * c];
+      t.angle = a;
+      let deg = ((a * 180) / Math.PI) % 360;
+      if (deg > 180) deg -= 360;
+      if (deg < -180) deg += 360;
+      t.text = `rotate ${deg.toFixed(1)}°`;
+    } else {
+      let f = Math.hypot(pos.x - px, pos.z - pz) / Math.max(Math.hypot(m0x - px, m0z - pz), 1e-3);
+      if (snap) f = Math.max(0.1, Math.round(f * 10) / 10);
+      const fx = t.axis === 'z' ? 1 : f;
+      const fz = t.axis === 'x' ? 1 : f;
+      fn = (x, z) => [px + (x - px) * fx, pz + (z - pz) * fz];
+      t.text = `scale ${f.toFixed(2)}×${t.axis ? ` (${t.axis} only)` : ''}`;
+    }
+    t.moved = true;
+    const round = (v) => Math.round(v * 10) / 10;
+    edit(
+      () => {
+        for (const k of t.keys) {
+          const [x, z] = /** @type {number[]} */ (t.startPos.get(k));
+          const [nx, nz] = fn(x, z);
+          setPoint(k, round(nx), round(nz));
+        }
+        if (t.type === 'rotate' && t.startYaw) {
+          for (const [id, yaw0] of t.startYaw) {
+            const pl = listOf('player').find((o) => o.id === id);
+            if (pl) pl.yaw = Math.round((((yaw0 + (t.angle * 180) / Math.PI) % 360) + 360) % 360);
+          }
+        }
+      },
+      { coalesce: true },
+    );
+  }
+
+  confirmTransform() {
+    const t = this.xform;
+    if (!t) return;
+    this.xform = null;
+    if (t.extrude) {
+      hooks.settle();
+      this.onStatus(`Chamber ${t.extrude.id} added. T again to continue the tunnel, Ctrl+Z undoes it.`);
+      emit('world');
+      return;
+    }
+    if (!t.moved) {
+      store.undo.pop(); // just a click: nothing changed, no undo step
+      return;
+    }
+    // a pivot you placed moves along with a move
+    if (t.type === 'move' && t.startPivot && t.delta) store.pivot = [t.startPivot[0] + t.delta[0], t.startPivot[1] + t.delta[1]];
+    hooks.settle(); // e.g. lights take their aligned height once the drag ends (part of the same undo step)
+    this.onStatus(`${t.text}. Ctrl+Z undoes it.`);
+    emit('world');
+  }
+
+  cancelTransform() {
+    const t = this.xform;
+    if (!t) return;
+    this.xform = null;
+    this.drag = null;
+    if (t.extrude) {
+      // take the new chamber and its tunnel away again, and go back to the chamber we started from
+      undo();
+      store.redo.pop();
+      selectNewPoint('cave', t.extrude.cave, 'nodes', t.extrude.from);
+      this.onStatus('Cancelled.');
+      return;
+    }
+    if (t.moved) {
+      edit(() => {
+        for (const k of t.keys) {
+          const [x, z] = /** @type {number[]} */ (t.startPos.get(k));
+          setPoint(k, x, z);
+        }
+      }, { coalesce: true });
+    }
+    store.undo.pop(); // nothing changed: drop the undo step taken at the start
+    this.onStatus('Cancelled.');
+  }
+
+  // ------------------------------------------------------------ creating things
+
+  /** Start drawing a new area or line (parent = the object selected before, if any). */
+  startDraw(kind, parent) {
+    if (this.xform) this.cancelTransform();
+    select(null);
+    setTool({ name: 'draw', kind, points: [], parent });
+    this.onStatus(`New ${kind}: click to place points. Enter, double-click or clicking the first point finishes. Esc cancels.`);
+  }
+
+  finishDraw() {
+    const t = store.tool;
+    if (t.name !== 'draw') return;
+    const pts = t.points;
+    const min = t.kind === 'line' ? 2 : 3;
+    if (pts.length < min) {
+      this.onStatus(`A ${t.kind} needs at least ${min} points.`);
+      return;
+    }
+    const id = uniqueId(t.kind);
+    const parent = t.parent && allObjects().some(({ o }) => o.id === t.parent) ? { parent: t.parent } : {};
+    edit(() => {
+      if (t.kind === 'area') {
+        const cx = Math.round(pts.reduce((s, p) => s + p[0], 0) / pts.length);
+        const cz = Math.round(pts.reduce((s, p) => s + p[1], 0) / pts.length);
+        listOf('area').push({ id, type: store.types.types[0].id, polygon: pts, heights: [[cx, cz, this.groundAt(cx, cz)]], edge: 20, ...parent });
+      } else if (t.kind === 'line') {
+        listOf('line').push({ id, type: 'path', points: pts, width: 4, edge: 3, flatten: 1, carve: 0.3, ...parent });
+      }
+    });
+    setTool({ name: 'select' });
+    selectWhole(t.kind, id);
+    this.onStatus(`Created ${id}.`);
+  }
+
+  /** Height of the current terrain (or of the area model) at x, z, rounded to 0.5 m. */
+  groundAt(x, z) {
+    const round = (h) => Math.round(h * 2) / 2;
+    if (store.terrain) return round(store.terrain.heightmap.sample(x, z));
+    const area = selected();
+    if (area?.heights?.length) {
+      try {
+        return round(evalHeightModel(fitHeightModel(area.heights), x, z));
+      } catch {
+        /* fall through */
+      }
+    }
+    return 50;
+  }
+
+  toolClick(name, x, z, pos) {
+    const sel = store.selection;
+    const obj = selected();
+    if (name === 'addHeight') {
+      if (sel?.kind !== 'area' || !obj) return setTool({ name: 'select' });
+      const h = this.groundAt(x, z);
+      edit(() => obj.heights.push([x, z, h]));
+      if (store.selMode === 'object') {
+        store.selObjects.clear();
+        store.selObjects.add(pointKey('area', obj.id, 'heights', obj.heights.length - 1));
+      }
+      select({ kind: 'area', id: obj.id, part: { type: 'height', index: obj.heights.length - 1 } });
+      this.onStatus(`Height point added (${h} m, taken from the current ground). Keep clicking to add more, Esc to stop.`);
+    } else if (name === 'placeLight') {
+      // a new light is parented to the object that was active (e.g. a camp area), so it moves with it
+      const parent = store.tool.parent;
+      const id = uniqueId('light');
+      edit(() => listOf('light').push({ id, p: [x, Math.round(this.groundAt(x, z) + 2), z], color: '#ffa860', intensity: 2, range: 12, ...(parent ? { parent } : {}) }));
+      setTool({ name: 'select' });
+      selectWhole('light', id);
+      const y = listOf('light').find((l) => l.id === id)?.p[1];
+      this.onStatus(`Created ${id}${parent ? ` under ${parent}, y ${y} m (follows the parent, see Hierarchy)` : `, y ${y} m`}. Bake lights (top bar) to see it in the game.`);
+    } else if (name === 'placePlayer') {
+      // the one player start; parented like a light, standing on the ground
+      const parent = store.tool.parent;
+      edit(() => listOf('player').push({ id: uniqueId('player'), p: [x, this.groundAt(x, z), z], yaw: 0, ...(parent ? { parent } : {}) }));
+      setTool({ name: 'select' });
+      const pl = listOf('player')[0];
+      selectWhole('player', pl.id);
+      this.onStatus(`Player start placed at y ${pl.p[1]} m. Rotate it (E) or type the yaw to set where it looks; ▶ plays from here.`);
+    } else if (name === 'placeEmpty') {
+      const parent = store.tool.parent;
+      const id = uniqueId('empty');
+      edit(() => listOf('empty').push({ id, p: [x, this.groundAt(x, z), z], ...(parent ? { parent } : {}) }));
+      setTool({ name: 'select' });
+      selectWhole('empty', id);
+      this.onStatus(`Created ${id}${parent ? ` under ${parent}` : ''}. Parent other objects to it to move them together.`);
+    } else if (name === 'placeCave') {
+      const id = uniqueId('cave');
+      const ground = this.groundAt(x, z);
+      edit(() =>
+        listOf('cave').push({
+          id,
+          seed: Math.floor(Math.random() * 1_000_000),
+          nodes: [{ id: 'n1', p: [x + 10, Math.round(ground - 6), z], r: 5 }],
+          tunnels: [],
+          entrances: [{ node: 'n1', at: [x, z], r: 3 }],
+          roughness: { amplitude: 0.8, scale: 3 },
+          ...(store.tool.parent ? { parent: store.tool.parent } : {}),
+        }),
+      );
+      setTool({ name: 'select' });
+      selectWhole('cave', id);
+      select({ kind: 'cave', id, part: { type: 'node', index: 0 } });
+      this.onStatus(`Created ${id} with an entrance and its first chamber. Use "+ chamber" to grow it.`);
+    } else if (name === 'addEntrance') {
+      const node = sel?.kind === 'cave' && sel.part?.type === 'node' && obj ? obj.nodes[sel.part.index] : null;
+      if (!obj || !node) return setTool({ name: 'select' });
+      edit(() => {
+        obj.entrances ??= [];
+        obj.entrances.push({ node: node.id, at: [x, z], r: 3 });
+      });
+      setTool({ name: 'select' });
+      selectNewPoint('cave', obj.id, 'entrances', obj.entrances.length - 1);
+    } else if (name === 'connect') {
+      const node = sel?.kind === 'cave' && sel.part?.type === 'node' && obj ? obj.nodes[sel.part.index] : null;
+      const target = nearestPoint(pos.x, pos.z, this.px(HANDLE), { withRadius: true, filter: (p) => p.kind === 'cave' && p.list === 'nodes' && p.id === obj?.id });
+      setTool({ name: 'select' });
+      if (!obj || !node || !target) {
+        this.onStatus('Connect: click another chamber of the same cave.');
+        return;
+      }
+      const other = obj.nodes[target.index];
+      if (other.id === node.id) return;
+      edit(() => {
+        obj.tunnels ??= [];
+        obj.tunnels.push({ from: node.id, to: other.id, r: 2.5 });
+      });
+      this.onStatus(`Tunnel ${node.id} -> ${other.id} added.`);
+    }
+  }
+
+  // ------------------------------------------------------------ keyboard
+
+  onKey(e) {
+    const target = /** @type {HTMLElement} */ (e.target);
+    if (target.closest('input, select, textarea')) return;
+    if (!this.canvas.offsetParent) return; // map hidden (3D view)
+    const ctrl = e.ctrlKey || e.metaKey;
+    const key = e.key.toLowerCase();
+
+    if (this.xform) {
+      // while dragging a transform
+      if (e.key === 'Escape') this.cancelTransform();
+      else if ((key === 'x' || key === 'z') && this.xform.type !== 'rotate') {
+        this.xform.axis = this.xform.axis === key ? null : key;
+        this.updateTransform(this.mouse);
+      } else if (e.key === 'Control') {
+        this.ctrl = true;
+        this.updateTransform(this.mouse);
+      }
+      e.preventDefault();
+      return;
+    }
+
+    if (ctrl && key === 'z') {
+      e.preventDefault();
+      if (e.shiftKey) redo();
+      else undo();
+    } else if (ctrl && key === 'y') {
+      e.preventDefault();
+      redo();
+    } else if (!ctrl && !e.altKey && TOOL_KEYS[key]) {
+      // Q / W / E / R switch the tool until another tool key is pressed
+      if (!e.repeat) this.setTool(TOOL_KEYS[key]);
+    } else if ((ctrl && key === 'a') || (!ctrl && !e.altKey && key === 'a')) {
+      e.preventDefault();
+      this.selectAll();
+    } else if (e.altKey && key === 'a') {
+      e.preventDefault();
+      modeSet().clear();
+      select(null);
+    } else if (!ctrl && (key === '1' || key === '2' || key === '3')) {
+      this.setSelMode(/** @type {const} */ (['object', 'edge', 'vertex'])[Number(key) - 1]);
+    } else if (!ctrl && key === 't') {
+      this.extrudeChamber();
+    } else if (!ctrl && key === 'c') {
+      this.resetPivot();
+      this.onStatus('Pivot back at the center of the selection.');
+    } else if (e.key === 'Escape') {
+      if (store.tool.name !== 'select') setTool({ name: 'select' });
+      else {
+        modeSet().clear();
+        store.pivot = null;
+        select(null);
+      }
+      this.onStatus('');
+    } else if (e.key === 'Enter' && store.tool.name === 'draw') {
+      this.finishDraw();
+    } else if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.preventDefault();
+      deleteSelected(this.onStatus);
+    }
+  }
+}
+
+// ------------------------------------------------------------ selecting / deleting (also used by the panels)
+
+/**
+ * A point was just created (cave chamber, entrance): it becomes the selection instead of whatever was
+ * selected before (in object mode its object stays selected), and the active part for the panel.
+ */
+function selectNewPoint(kind, id, list, index) {
+  const set = modeSet();
+  set.clear();
+  if (store.selMode === 'vertex') set.add(pointKey(kind, id, list, index));
+  else if (store.selMode === 'object') set.add(objectKey(kind, id));
+  store.pivot = null;
+  select({ kind, id, part: { type: /** @type {any} */ (partTypeOf(list)), index } });
+}
+
+/** Children of a deleted object keep their place but lose the parent. */
+function unparent(id) {
+  for (const { o } of allObjects()) if (o.parent === id) delete o.parent;
+}
+
+/** Make one whole object the selection (in the current mode's terms) and the active object. */
+export function selectWhole(kind, id) {
+  const o = listOf(kind).find((x) => x.id === id);
+  if (!o) return;
+  const set = modeSet();
+  set.clear();
+  if (store.selMode === 'vertex') for (const p of pointsOf(kind, o)) !CHILD_LISTS.has(p.list) && set.add(p.key);
+  else if (store.selMode === 'edge') for (const e of edgesOf(kind, o)) set.add(e.key);
+  else set.add(objectKey(kind, id));
+  store.pivot = null;
+  select({ kind, id });
+}
+
+const MIN_POINTS = { polygon: 3, points: 2, heights: 1, nodes: 1, entrances: 0 };
+
+/** Delete key: selected objects (object mode), points (vertex mode) or tunnels (edge mode). */
+export function deleteSelected(onStatus) {
+  const mode = store.selMode;
+  if (mode === 'object' && store.selObjects.size) {
+    const all = [...store.selObjects];
+    const heights = all.filter(isChildPointKey);
+    const keys = all.filter((k) => !isChildPointKey(k));
+    edit(() => {
+      // height points: highest index first per area, keep at least one
+      const byArea = new Map();
+      for (const k of heights) {
+        const p = parseKey(k);
+        if (!byArea.has(p.id)) byArea.set(p.id, []);
+        byArea.get(p.id).push(p.index);
+      }
+      for (const [id, idx] of byArea) {
+        const a = listOf('area').find((o) => o.id === id);
+        if (!a) continue;
+        for (const i of idx.sort((x, y) => y - x)) if (a.heights.length > 1) a.heights.splice(i, 1);
+      }
+      for (const k of keys) {
+        const { kind, id } = parseKey(k);
+        const list = listOf(kind);
+        const i = list.findIndex((o) => o.id === id);
+        if (i >= 0) list.splice(i, 1);
+        unparent(id);
+      }
+    });
+    store.selObjects.clear();
+    select(null);
+    onStatus(`Deleted ${keys.length} object(s)${heights.length ? ` and ${heights.length} height point(s) (an area keeps at least one)` : ''}. Ctrl+Z brings them back.`);
+    return;
+  }
+  if (mode === 'vertex' && store.selVertices.size) {
+    // group by object + list, delete from the highest index down so the others don't shift
+    const groups = new Map();
+    for (const k of store.selVertices) {
+      const p = parseKey(k);
+      const g = `${p.kind}/${p.id}/${p.list}`;
+      if (!groups.has(g)) groups.set(g, { ...p, indices: [] });
+      groups.get(g).indices.push(p.index);
+    }
+    let removed = 0;
+    const skipped = [];
+    edit(() => {
+      for (const g of groups.values()) {
+        const o = listOf(g.kind).find((x) => x.id === g.id);
+        if (!o) continue;
+        const via = g.list.startsWith('via.');
+        const arr = via ? o.tunnels[Number(g.list.slice(4))].via : partArray(o, partTypeOf(g.list));
+        const keep = via ? 0 : MIN_POINTS[g.list];
+        const canRemove = Math.max(0, arr.length - keep);
+        const indices = g.indices.sort((a, b) => b - a);
+        if (indices.length > canRemove) skipped.push(`${g.id} ${g.list}`);
+        for (const i of indices.slice(0, canRemove)) {
+          const [gone] = arr.splice(i, 1);
+          removed++;
+          if (g.list === 'nodes') {
+            o.tunnels = (o.tunnels ?? []).filter((t) => t.from !== gone.id && t.to !== gone.id);
+            o.entrances = (o.entrances ?? []).filter((en) => en.node !== gone.id);
+          }
+        }
+      }
+    });
+    store.selVertices.clear();
+    store.pivot = null;
+    select(store.selection ? { kind: store.selection.kind, id: store.selection.id } : null);
+    onStatus(`Deleted ${removed} point(s).${skipped.length ? ` Kept the minimum number of points in: ${skipped.join(', ')}.` : ''}`);
+    return;
+  }
+  if (mode === 'edge' && store.selEdges.size) {
+    const tunnels = [...store.selEdges].filter((k) => k.split('/')[2] === 'tunnel');
+    if (!tunnels.length) {
+      onStatus('Edges of areas and paths are deleted by deleting their points: switch to vertex mode (3).');
+      return;
+    }
+    edit(() => {
+      const byCave = new Map();
+      for (const k of tunnels) {
+        const [, id, , ti] = k.split('/');
+        if (!byCave.has(id)) byCave.set(id, []);
+        byCave.get(id).push(Number(ti));
+      }
+      for (const [id, list] of byCave) {
+        const c = listOf('cave').find((x) => x.id === id);
+        for (const ti of list.sort((a, b) => b - a)) c?.tunnels?.splice(ti, 1);
+      }
+    });
+    store.selEdges.clear();
+    onStatus(`Deleted ${tunnels.length} tunnel(s).`);
+    return;
+  }
+  deleteActive(onStatus);
+}
+
+/** Delete the active object's selected part, or the active object itself (properties panel button). */
+export function deleteActive(onStatus, { whole = false } = {}) {
+  const sel = store.selection;
+  const obj = selected();
+  if (!sel || !obj) return;
+  if (sel.part && !whole) {
+    const arr = partArray(obj, sel.part.type);
+    const min = { vertex: sel.kind === 'line' ? 2 : 3, height: 1, node: 1, entrance: 0 }[sel.part.type];
+    if (arr.length <= min) {
+      onStatus(`Can't delete: a ${sel.kind} needs at least ${min} ${sel.part.type === 'height' ? 'height point' : sel.part.type}(s).`);
+      return;
+    }
+    edit(() => {
+      const [removed] = arr.splice(sel.part.index, 1);
+      if (sel.part.type === 'node') {
+        obj.tunnels = (obj.tunnels ?? []).filter((t) => t.from !== removed.id && t.to !== removed.id);
+        obj.entrances = (obj.entrances ?? []).filter((en) => en.node !== removed.id);
+      }
+    });
+    store.selVertices.clear();
+    select({ kind: sel.kind, id: sel.id });
+  } else {
+    edit(() => {
+      const list = listOf(sel.kind);
+      list.splice(list.indexOf(obj), 1);
+      unparent(obj.id);
+    });
+    select(null);
+    onStatus(`Deleted ${sel.id}. Ctrl+Z brings it back.`);
+  }
+}
