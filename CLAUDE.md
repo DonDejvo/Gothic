@@ -21,7 +21,7 @@ Don't propose redundant work (e.g. the same test done on both CPU and GPU).
 - No Web Workers. Heavy generation/baking runs as GPU compute inside the tools.
 
 ## Tooling
-- Vite as dev server + bundler. Dev dependencies: `vite`, `vitest`.
+- Vite as dev server + bundler. Dev dependencies: `vite`, `vitest`. Runtime dependency: `@dimforge/rapier3d-compat` (physics, user decision).
   - `npm run dev` runs `vite --host`, so a phone on the same Wi-Fi opens `http://<pc-ip>:5173`.
     (WebGPU needs a secure context: localhost is fine; for the phone use Vite's HTTPS
     option with a self-signed cert, e.g. `@vitejs/plugin-basic-ssl`.)
@@ -195,7 +195,7 @@ Final light = `sunColor(t) * sunVisibility * N.L  +  skyColor(t) * skyVisibility
 - Many dynamic lights: clustered lighting (compute bins lights into a 3D screen grid).
 - Water: done (see status 9). Later maybe: Gerstner vertex waves, refraction, planar reflection.
 - Sun: lens flare + light shafts.
-- Player: Gothic-style third-person walker with heightmap collision (early milestones use a free-fly camera).
+- Player: Gothic-style third-person walker (collisions: Rapier character controller, see status 12).
 
 ## Camera
 - Game: free-fly debug camera. Touch: left half = move stick, right half = look.
@@ -277,7 +277,15 @@ tests/                     Vitest: quadtree, frustum, BVH, RNG, io round-trips
    Map controls (user's choice): LEFT mouse = action of the active tool; Q select, W move, E rotate, R scale
    (sticky: a tool stays active until another tool key or toolbar button),
    RIGHT/middle mouse = pan only, wheel = zoom. Selection modes 1 objects / 2 edges /
-   3 vertices. Select tool: click, drag = rectangle (Shift adds, Ctrl removes). Object mode picks by
+   3 vertices. Edge / vertex mode show and edit ONLY the objects selected in object mode (user rule;
+   `editableIds()` in geometry.js, a selected collection = its members); nothing selected = nothing editable.
+   Object-mode click (user rule): anywhere INSIDE an area's outline / on a line's width / on a point or chamber
+   selects it (lights/players/empties, chambers, lines, tunnels before areas, smaller areas before bigger); clicking
+   again near the same spot cycles through everything there. Nothing selected: any object (or height point) can be
+   clicked; something selected: only its descendants (any depth) + height points of it / descendant areas, a click
+   on nothing of those deselects (`selectionScope()` in map.js; rectangles follow the same rule). The panel shows a
+   clicked height point's height / x / z at the top. Scale tool: red X / green Z arrows at the pivot; dragging one
+   scales along that axis only (distance along the axis from the pivot). Select tool: click, drag = rectangle (Shift adds, Ctrl removes). Object mode picks by
    closest edge (click) / any edge touching the rectangle; edge mode selects edges touching the
    rectangle anywhere. W/E/R: drag anywhere transforms the selection (press on unselected = select it
    first), X/Z axis lock, Ctrl snap, Esc cancels. Draggable pivot (default = average of selected points).
@@ -302,6 +310,13 @@ tests/                     Vitest: quadtree, frustum, BVH, RNG, io round-trips
    hole-mask texture and a second terrain pipeline (`override HOLES`) used only on squares that
    overlap a hole patch. Debug camera may go underground inside cave bounds.
    The splat map's hole byte is always 0 (holes come from caves.json); the terrain does not depend on caves.
+   Cave floors: tunnel / entrance tubes get a floor sloping between the chamber floors at their ends (axis 0.7 r above
+   it), so floors join without steps. Outside entrance tubes the cave is capped 0.3 m below the ground (smooth hidden
+   ceiling); only entrance tubes open the ground, so a mouth = an entrance tube running out through the slope / face.
+   Only the largest connected mesh piece is kept. Terrain hole: a cell is open if the cave reaches the surface
+   anywhere in its height range; the terrain drops WHOLE triangles touching a hole vertex (no slivers), physics
+   drops cells touching one. Map gotcha: areas fade into the layer below over `edge` meters, so neighbours must
+   overlap by >= edge (else the mountain under them shows as a ridge in the seam).
 7. DONE: lighting. One shading function `engine/shaders/common/lighting.wgsl` (shade(): sun + sky
    [scaled by "daylight"] + baked local light + dynamic lights + constant ambient, no shadows) used by terrain and caves.
    Caves use normal maps (top projection for region textures, triplanar for the slope texture).
@@ -315,7 +330,9 @@ tests/                     Vitest: quadtree, frustum, BVH, RNG, io round-trips
    "y follows parent" (any object with a height: lights, player, caves; `apps/world-editor/parentHeight.js`,
    `yFromParent` / `yOffset`, docs/formats.md 3.5): after every finished edit (store `hooks.settle`, not
    during drags) and after Build Geometry, y = parent height at x, z + offset (cave parent: closest cave-graph
-   point; area/line parent: terrain; light/player parent: its y). Disabled without a parent.
+   point; area/line parent: terrain; light/player parent: its y). Disabled without a parent. A cave is measured at its
+   first chamber; an edit that changes the cave's own chambers (vs the undo snapshot) keeps them and updates `yOffset`
+   instead of shifting every chamber (bug: editing chamber 0's y moved all the others).
    Hierarchy list (left panel): tree by parent, foldable (`store.collapsed`), name + type only (no colors /
    badges), clicking a row switches to object mode, one "+ Add" menu; the selected
    object becomes the new object's parent. Grouping kinds: `empty` (position only) and `collection` (folder,
@@ -379,24 +396,27 @@ tests/                     Vitest: quadtree, frustum, BVH, RNG, io round-trips
    `engine/world/waterSurface.js`) switches applyFog to murky underwater fog, sky to water color, surface from below.
 
 11. DONE: day cycle (user decisions: sky + sun + terrain shadows, no object shadows yet; 24 real min per day + debug
-   slider/speed). `engine/world/dayCycle.js` (tested): sun rises east 6:00, south at noon (60° peak), sets west
-   18:00; colors keyed by sun elevation (night / twilight / golden hour / day); at night the moon is the light
+   slider/speed). `engine/world/dayCycle.js` (tested): sun rises east 4:00, south at noon (60° peak), sets west
+   20:00 (user: night starts late; twilight to ~21:30); colors keyed by sun elevation (night / twilight / golden hour / day); at night the moon is the light
    (`frame.sunDir/sunColor`), stars in sky.wgsl (`frame.fog.w`). Terrain shadows: horizon map (`gen/bake/horizon.js`,
    GPU, Build Lighting) 1025² x 8 directions u8 (world/horizon.{json,bin}, 2 RGBA planes), frame bind group
    bindings 2-4; `skyAt()` in lighting.wgsl: sun visible if elevation > horizon angle in the sun's direction (2
    nearest of 8 blended, soft edge), sky visibility = mean(1 - sin(angle)). Baked static lights flicker (`flicker()`).
    Debug panel: Time of day slider, Speed (paused/1x/10x/60x), Time stat.
-12. DONE: collisions (user decisions: own kinematic code, no library; colliders auto per generator + override in the
-   model lab). `engine/physics/`: `geometry.js` (segment-triangle, segment-segment closest points), `world.js`
-   (terrain triangles on demand minus cave holes, cave mesh triangles in a 4 m grid, object colliders in an 8 m
-   grid moved/turned/scaled on demand), `character.js` (capsule r 0.35 h 1.8: walk/run/jump, gravity, push-out in
-   small steps, ground = surfaces up to 50°: pushed straight up, steeper = walls, triangles one-sided (front
-   only), ground snap downhill). Tests: tests/physics.test.js. Game: Walk mode (default, `WalkController`, Space
-   jump, on-screen Jump on touch) / Fly (F or debug panel). Model colliders: `gen/models/collider.js` (+ `hull.js`,
-   32-direction extreme points -> incremental hull): trees/logs/stumps = trunk capsules (generator hints), rocks =
-   hull, big mushroom = stem capsule + cap hull, plants/small mushrooms/roots = none; recipe `collider` {type
-   auto/none/capsule/box/hull/mesh, radius, height, fit}; exported in models/models.json `collider.shapes`; model
-   lab Collider section + orange wireframe. Not yet: step-up for stairs, the editor's ▶ Play still flies.
+12. DONE: collisions with the Rapier physics library (user decision after the own kinematic code failed in the game:
+   `@dimforge/rapier3d-compat` 0.21.0, pinned, a RUNTIME dependency; WASM embedded, the game bundle grows by ~1.7 MB
+   gzipped). `engine/physics/physics.js`: `createPhysics()`; terrain = 64 m chunks as Rapier heightfields (heights
+   column by column: index = x step * (z cells + 1) + z step), chunks touching a cave entrance hole = triangle mesh
+   without the hole cells; cave meshes = triangle meshes; object colliders from models.json (capsule -> Rapier
+   capsule turned onto its axis, hull -> convex hull, mesh -> triangle mesh); `finish()` after adding everything.
+   Player = Rapier kinematic character controller (capsule r 0.45 h 1.9, eyes 1.75; climbs up to 50°, slides from
+   55°, autostep 0.4 m, snap to ground 0.5 m, slides along walls); we only set the wished velocity, gravity, jump.
+   Tests: tests/physics.test.js (heightfield matches the heightmap, straight walk < 1 cm sideways, slope / steep
+   wall / jump, tree capsule, cave hole). Game: Walk mode (default, `WalkController`, Space jump, on-screen Jump on
+   touch) / Fly (F or debug panel). Model colliders: `gen/models/collider.js` (+ `hull.js`): trees/logs/stumps =
+   trunk capsules, rocks = hull, big mushroom = stem capsule + cap hull, plants/small mushrooms/roots = none;
+   recipe `collider` {type auto/none/capsule/box/hull/mesh, radius, height, fit}; model lab Collider section +
+   orange wireframe. Not yet: the editor's ▶ Play still flies.
 
 ## Commands
 - `npm run dev`: dev server (HTTPS, self-signed) on port 5173; launcher at `/`, game at `/apps/game/`.

@@ -13,17 +13,18 @@
 //   Selection modes: 1 objects, 2 edges, 3 vertices.
 
 import { evalHeightModel, fitHeightModel } from '@gen/terrain/heightModel.js';
-import { meanValueCoordinates } from '@engine/math/polygon.js';
+import { meanValueCoordinates, pointInPolygon, polygonArea } from '@engine/math/polygon.js';
 import { beginDrag, edit, emit, hooks, listOf, partArray, redo, select, selected, setTool, store, undo, uniqueId } from './store.js';
 import {
   allObjects, edgesInRect, edgesOf, getPoint, modeSet, nearestEdge, nearestPoint, objectKey, parseKey, partTypeOf, pivot,
   pointKey, pointsInRect, pointsOf, pruneSelection, setPoint, transformKeys, CHILD_LISTS, isChildPointKey, outlineOf,
-  pointsNear, edgesNear, isCollection, withDescendants,
+  pointsNear, edgesNear, withDescendants, editableIds,
 } from './geometry.js';
 import { alignToParents, terrainAt } from './parentHeight.js';
 
 const WORLD = 2048;
 const HANDLE = 7; // px
+const ARROW = { start: 16, end: 70 }; // scale tool axis arrows: px from the pivot
 const ACCENT = '#f0b54a';
 const SELECTED = '#ffcf6a';
 const TOOL_KEYS = { q: 'select', w: 'move', e: 'rotate', r: 'scale', d: 'pivot' };
@@ -31,7 +32,7 @@ const CURSORS = { select: 'crosshair', move: 'move', rotate: 'grab', scale: 'nws
 
 hooks.prune = pruneSelection;
 // "y follows parent" (parentHeight.js), with the exact terrain height (groundAt rounds to 0.5 m)
-hooks.settle = () => alignToParents(terrainAt);
+hooks.settle = () => alignToParents(terrainAt, { keepEdits: true });
 
 export class MapView {
   /** @param {HTMLCanvasElement} canvas */
@@ -391,10 +392,13 @@ export class MapView {
       return;
     }
 
-    // only what is on screen (looked up in the spatial grid)
+    // only the objects selected in object mode, only what is on screen (looked up in the spatial grid)
+    const ids = editableIds();
+    if (!ids.size) return;
     const [x0, z0, x1, z1] = this.viewRect();
     if (mode === 'edge') {
       for (const e of edgesInRect(x0, z0, x1, z1)) {
+        if (!ids.has(e.id)) continue;
         const on = store.selEdges.has(e.key);
         ctx.strokeStyle = on ? SELECTED : 'rgba(255,255,255,0.35)';
         ctx.lineWidth = (on ? 3.5 : 1) * dpr;
@@ -403,7 +407,7 @@ export class MapView {
       return;
     }
     for (const p of pointsInRect(x0, z0, x1, z1)) {
-      if (CHILD_LISTS.has(p.list)) continue; // height points and lights are objects, not vertices
+      if (CHILD_LISTS.has(p.list) || !ids.has(p.id)) continue; // height points and lights are objects, not vertices
       const on = store.selVertices.has(p.key);
       this.handle(p.x, p.z, on, p.list === 'heights' || p.list === 'nodes', on ? HANDLE : 4.5);
     }
@@ -417,6 +421,7 @@ export class MapView {
     const dpr = devicePixelRatio;
     const [sx, sy] = this.toScreen(p[0], p[1]);
     const r = 8 * dpr;
+    if (store.xtool === 'scale') this.drawScaleArrows(sx, sy);
     ctx.lineWidth = 3 * dpr;
     ctx.strokeStyle = 'rgba(0,0,0,0.7)';
     this.pivotShape(sx, sy, r);
@@ -450,6 +455,53 @@ export class MapView {
       }
       ctx.stroke();
     }
+  }
+
+  /**
+   * Scale tool: an x arrow (red, +x = right) and a z arrow (green, +z = down) from the pivot. Dragging one scales
+   * along that axis only (see scaleArrowAt); the active / hovered one is drawn thicker.
+   */
+  drawScaleArrows(sx, sy) {
+    const { ctx } = this;
+    const dpr = devicePixelRatio;
+    const hover = this.xform?.type === 'scale' ? this.xform.axis : !this.xform && this.mouse ? this.scaleArrowAt(this.mouse) : null;
+    for (const [axis, dx, dy, color] of [['x', 1, 0, '#e05050'], ['z', 0, 1, '#60c060']]) {
+      const ex = sx + dx * ARROW.end * dpr;
+      const ey = sy + dy * ARROW.end * dpr;
+      const on = hover === axis;
+      ctx.strokeStyle = 'rgba(0,0,0,0.7)';
+      ctx.fillStyle = color;
+      for (const [w, stroke] of [[(on ? 6 : 4.5) * dpr, 'rgba(0,0,0,0.7)'], [(on ? 3.5 : 2) * dpr, color]]) {
+        ctx.lineWidth = w;
+        ctx.strokeStyle = stroke;
+        ctx.beginPath();
+        ctx.moveTo(sx + dx * ARROW.start * dpr, sy + dy * ARROW.start * dpr);
+        ctx.lineTo(ex, ey);
+        ctx.stroke();
+      }
+      // square tip (like scale handles in engines), with the axis letter
+      const h = (on ? 7 : 5.5) * dpr;
+      ctx.lineWidth = 1.5 * dpr;
+      ctx.strokeStyle = '#000';
+      ctx.fillRect(ex - h, ey - h, h * 2, h * 2);
+      ctx.strokeRect(ex - h, ey - h, h * 2, h * 2);
+      this.label(axis.toUpperCase(), ex + dx * 16 * dpr, ey + dy * 20 * dpr + 4 * dpr);
+    }
+  }
+
+  /** Scale tool: which axis arrow (or its tip) is under the mouse, or null. */
+  scaleArrowAt(pos) {
+    const p = pivot();
+    if (!p || store.xtool !== 'scale') return null;
+    const dpr = devicePixelRatio;
+    const [sx, sy] = this.toScreen(p[0], p[1]);
+    const near = 8 * dpr;
+    // along the arrow (from its start to just past the tip), and close to its line
+    const ax = pos.sx - sx;
+    const ay = pos.sy - sy;
+    if (ax > ARROW.start * dpr && ax < (ARROW.end + 10) * dpr && Math.abs(ay) < near) return 'x';
+    if (ay > ARROW.start * dpr && ay < (ARROW.end + 10) * dpr && Math.abs(ax) < near) return 'z';
+    return null;
   }
 
   pivotShape(sx, sy, r) {
@@ -617,41 +669,50 @@ export class MapView {
    */
   hitInMode(pos, { cycle = false } = {}) {
     if (store.selMode === 'vertex') {
-      const p = nearestPoint(pos.x, pos.z, this.px(HANDLE), { filter: (q) => !CHILD_LISTS.has(q.list) });
+      const ids = editableIds();
+      const p = nearestPoint(pos.x, pos.z, this.px(HANDLE), { filter: (q) => !CHILD_LISTS.has(q.list) && ids.has(q.id) });
       if (!p) return null;
       const type = partTypeOf(p.list);
       return { key: p.key, active: { kind: p.kind, id: p.id, part: type ? { type, index: p.index } : undefined } };
     }
     if (store.selMode === 'edge') {
-      const e = nearestEdge(pos.x, pos.z, this.px(6));
+      const ids = editableIds();
+      const e = nearestEdge(pos.x, pos.z, this.px(6), { filter: (ed) => ids.has(ed.id) });
       return e ? { key: e.key, active: { kind: e.kind, id: e.id } } : null;
     }
-    const list = this.objectCandidates(pos);
-    if (!list.length) return null;
-    // not a select click (e.g. pressing W on the selection): keep what is already selected there
-    if (!cycle) return list.find((c) => store.selObjects.has(c.key)) ?? list[0];
+    const scope = this.selectionScope();
+    if (!cycle) {
+      // pressing with Move / Rotate / Scale: the selection itself first (to drag it), else what a click selects
+      return this.objectCandidates(pos, null).find((c) => store.selObjects.has(c.key)) ?? this.objectCandidates(pos, scope)[0] ?? null;
+    }
     // Clicking the same spot again (within a few pixels) while the previous pick is still the selection
-    // goes to the next candidate there: overlapping unrelated objects can all be reached.
+    // goes to the next object there (any object): overlapping unrelated objects can all be reached.
     const last = this.lastPick;
     const [sx, sy] = this.toScreen(pos.x, pos.z);
-    const same = last && Math.hypot(last.sx - sx, last.sy - sy) < 5 * devicePixelRatio && store.selObjects.size === 1 && store.selObjects.has(last.key);
-    let pick = list[0];
+    const same = last && Math.hypot(last.sx - sx, last.sy - sy) < 15 * devicePixelRatio && store.selObjects.size === 1 && store.selObjects.has(last.key);
+    let pick;
     if (same) {
-      const i = list.findIndex((c) => c.key === last.key);
-      if (i >= 0) pick = list[(i + 1) % list.length];
+      const all = this.objectCandidates(pos, null);
+      const i = all.findIndex((c) => c.key === last.key);
+      pick = all[(i + 1) % all.length];
+      if (all.length > 1) this.onStatus(`${all.indexOf(pick) + 1} of ${all.length} objects here (click again for the next one).`);
+    } else {
+      // otherwise: nothing selected = any object; something selected = only its children (at any depth);
+      // a click on none of them deselects (then the next click can pick any object)
+      pick = this.objectCandidates(pos, scope)[0];
+      if (!pick && scope.ids.size) this.onStatus('Deselected: with an object selected only its children can be clicked. Click again to pick any object.');
     }
-    this.lastPick = { sx, sy, key: pick.key };
-    if (same && list.length > 1) this.onStatus(`${list.indexOf(pick) + 1} of ${list.length} objects here (click again for the next one).`);
-    return pick;
+    this.lastPick = pick ? { sx, sy, key: pick.key } : null;
+    return pick ?? null;
   }
 
   /**
-   * Object mode: everything a click at pos could select, best first, no duplicates.
-   * Works level by level: first the children of the current selection (height points of an area,
-   * objects parented to it) and its siblings, then top-level objects (anything hit counts as its
-   * top-level ancestor; collections are only folders, so their members count as top-level).
+   * Object mode: what a click at pos can select, best first, no duplicates.
+   * scope null (or nothing selected): any object, any height point. Otherwise only the descendants of the selected
+   * objects (children, their children, ...) and the height points of the selected areas and descendant areas.
+   * @param {{ ids: Set<string>, desc: Set<string> } | null} scope  see selectionScope
    */
-  objectCandidates(pos) {
+  objectCandidates(pos, scope) {
     const out = [];
     const seen = new Set();
     const push = (c) => {
@@ -660,30 +721,37 @@ export class MapView {
         out.push(c);
       }
     };
-    const ctx = this.childContext();
-    if (ctx.size) {
-      for (const h of pointsNear(pos.x, pos.z, this.px(HANDLE + 2), { filter: (p) => p.list === 'heights' && ctx.has(p.id) })) {
-        push({ key: h.key, active: { kind: 'area', id: h.id, part: { type: 'height', index: h.index } } });
-      }
-      for (const c of this.objectHits(pos, (id) => ctx.has(this.parentOf(id)))) push(c);
+    const limit = scope?.ids.size ? scope : null;
+    const okObject = (id) => !limit || limit.desc.has(id);
+    const okHeights = (id) => !limit || limit.desc.has(id) || limit.ids.has(id);
+    // height points: the point is selected, its area shown in the panel
+    for (const h of pointsNear(pos.x, pos.z, this.px(HANDLE + 2), { filter: (p) => p.list === 'heights' && okHeights(p.id) })) {
+      push({ key: h.key, active: { kind: 'area', id: h.id, part: { type: 'height', index: h.index } } });
     }
-    for (const hit of this.objectHits(pos, () => true)) {
-      const rootId = this.rootOf(hit.active.id);
-      if (rootId === hit.active.id) push(hit);
-      else {
-        const root = allObjects().find(({ o }) => o.id === rootId);
-        push(root ? { key: objectKey(root.kind, rootId), active: { kind: root.kind, id: rootId } } : hit);
-      }
-    }
+    for (const c of this.objectHits(pos, okObject)) push(c);
     return out;
   }
 
-  /** Objects near pos (by edge, chamber circle or position point) whose id passes accept(id), closest first. */
+  /**
+   * Objects at pos whose id passes accept(id), best first:
+   *   1. position points (lights, player, empties), cave chambers (anywhere inside the circle) and entrances
+   *   2. lines (anywhere on the line's width) and cave tunnels
+   *   3. areas: anywhere inside the (curved) outline; smaller areas first (they lie on top of bigger ones)
+   */
   objectHits(pos, accept) {
-    const r = this.px(25);
+    const r = this.px(12);
     const hits = [];
-    for (const e of edgesNear(pos.x, pos.z, r, { objectOnly: true, filter: (ed) => accept(ed.id) })) {
+    const widthOf = new Map(listOf('line').map((l) => [l.id, l.width / 2 + (l.edge ?? 0)]));
+    const reach = Math.max(r, ...widthOf.values());
+    for (const e of edgesNear(pos.x, pos.z, reach, { objectOnly: true, filter: (ed) => ed.kind !== 'area' && accept(ed.id) })) {
+      if (e.d > Math.max(r, widthOf.get(e.id) ?? 0)) continue;
       hits.push({ d: e.d, key: objectKey(e.kind, e.id), active: { kind: e.kind, id: e.id } });
+    }
+    for (const a of listOf('area')) {
+      if (!accept(a.id)) continue;
+      const outline = outlineOf(a.polygon, true);
+      if (!pointInPolygon(pos.x, pos.z, outline)) continue;
+      hits.push({ d: 1e6 + Math.abs(polygonArea(outline)), key: objectKey('area', a.id), active: { kind: 'area', id: a.id } });
     }
     const pts = pointsNear(pos.x, pos.z, r, {
       withRadius: true,
@@ -691,40 +759,25 @@ export class MapView {
     });
     for (const c of pts) {
       const type = partTypeOf(c.list);
-      // points win ties against edges (a light sitting on an area border)
-      hits.push({ d: c.d - 1e-3, key: objectKey(c.kind, c.id), active: { kind: c.kind, id: c.id, part: type ? { type, index: c.index } : undefined } });
+      // points win ties against edges (a light sitting on an area border); lights / players / empties also win
+      // against the chamber circle they stand in (inside a circle counts as distance 0)
+      hits.push({ d: c.d - (c.list === 'pos' ? 1 : 1e-3), key: objectKey(c.kind, c.id), active: { kind: c.kind, id: c.id, part: type ? { type, index: c.index } : undefined } });
     }
     hits.sort((a, b) => a.d - b.d);
     const seen = new Set();
     return hits.filter((h) => !seen.has(h.key) && seen.add(h.key));
   }
 
-  parentOf(id) {
-    return allObjects().find(({ o }) => o.id === id)?.o.parent;
-  }
-
-  /** Top-level ancestor; a collection doesn't count as a level (its members are top-level). */
-  rootOf(id) {
-    const seen = new Set();
-    let cur = id;
-    for (let p = this.parentOf(cur); p && !seen.has(p) && !isCollection(p); p = this.parentOf(cur)) {
-      seen.add(cur);
-      cur = p;
-    }
-    return cur;
-  }
-
   /**
-   * Objects whose children can be clicked directly: the active object (its own children) and, if it
-   * is a child itself, its parent (its siblings). A selected height point counts as a child of its area.
+   * The object-mode selection as ids (a selected height point counts as its area) and all their descendants
+   * (children, their children, ...; without the selected ones themselves): what clicks may select next.
    */
-  childContext() {
-    const sel = store.selection;
-    if (store.selMode !== 'object' || !sel || !modeSet().size) return new Set();
-    const ctx = new Set([sel.id]);
-    const parent = this.parentOf(sel.id);
-    if (parent) ctx.add(parent);
-    return ctx;
+  selectionScope() {
+    const ids = new Set();
+    if (store.selMode === 'object') for (const k of store.selObjects) ids.add(parseKey(k).id);
+    const desc = new Set();
+    for (const id of ids) for (const d of withDescendants(id)) if (!ids.has(d)) desc.add(d);
+    return { ids, desc };
   }
 
   /**
@@ -823,6 +876,14 @@ export class MapView {
       return;
     }
 
+    // scale: pressing on the x / z arrow scales the selection along that axis only
+    const arrow = store.xtool === 'scale' && modeSet().size ? this.scaleArrowAt(pos) : null;
+    if (arrow) {
+      this.startTransform('scale', pos);
+      if (this.xform) this.xform.axis = arrow;
+      return;
+    }
+
     // move / rotate / scale: transform the selection (pressing on something unselected selects it first)
     const hit = this.hitInMode(pos);
     const set = modeSet();
@@ -898,30 +959,26 @@ export class MapView {
     const z0 = Math.min(d.z, this.mouse.z);
     const z1 = Math.max(d.z, this.mouse.z);
     const set = modeSet();
+    const scope = this.selectionScope(); // before clearing: a rectangle also selects only children of the selection
     if (d.op === 'replace') set.clear();
     store.pivot = null;
     const found = new Set();
     if (store.selMode === 'vertex') {
-      for (const p of pointsInRect(x0, z0, x1, z1)) if (!CHILD_LISTS.has(p.list)) found.add(p.key);
+      const ids = editableIds();
+      for (const p of pointsInRect(x0, z0, x1, z1)) if (!CHILD_LISTS.has(p.list) && ids.has(p.id)) found.add(p.key);
     } else if (store.selMode === 'edge') {
-      for (const e of edgesInRect(x0, z0, x1, z1)) found.add(e.key);
+      const ids = editableIds();
+      for (const e of edgesInRect(x0, z0, x1, z1)) if (ids.has(e.id)) found.add(e.key);
     } else {
-      // children of the current parent if a child is selected, otherwise top-level objects
-      const ctx = this.childContext();
-      const childLevel = [...store.selObjects].some((k) => isChildPointKey(k) || ctx.has(this.parentOf(parseKey(k).id)));
+      // nothing selected: any object touching the rectangle; something selected: only its descendants
+      // (+ height points of the selected / descendant areas)
+      const limit = scope.ids.size ? scope : null;
       const kindOf = new Map(allObjects().map(({ kind, o }) => [o.id, kind]));
-      const take = (id) => {
-        if (childLevel) {
-          if (ctx.has(this.parentOf(id))) found.add(objectKey(kindOf.get(id), id));
-        } else {
-          const root = this.rootOf(id);
-          found.add(objectKey(kindOf.get(root), root));
-        }
-      };
+      const take = (id) => (!limit || limit.desc.has(id)) && found.add(objectKey(kindOf.get(id), id));
       for (const e of edgesInRect(x0, z0, x1, z1, { objectOnly: true })) take(e.id);
       for (const p of pointsInRect(x0, z0, x1, z1)) {
         if (p.list === 'heights') {
-          if (childLevel && ctx.has(p.id)) found.add(p.key);
+          if (limit && (limit.ids.has(p.id) || limit.desc.has(p.id))) found.add(p.key);
         } else if ((p.kind === 'cave' && (p.list === 'nodes' || p.list === 'entrances')) || p.list === 'pos') take(p.id);
       }
     }
@@ -943,9 +1000,10 @@ export class MapView {
       return;
     }
     if (this.xform || store.xtool !== 'select') return;
-    // double-click on an edge of an area or path: insert a vertex there
+    // double-click on an edge of a selected area or path: insert a vertex there
     const pos = this.eventPos(e);
-    const hit = nearestEdge(pos.x, pos.z, this.px(6), { filter: (ed) => ed.kind !== 'cave' });
+    const ids = editableIds();
+    const hit = nearestEdge(pos.x, pos.z, this.px(6), { filter: (ed) => ed.kind !== 'cave' && ids.has(ed.id) });
     if (!hit) return;
     const obj = listOf(hit.kind).find((o) => o.id === hit.id);
     const pts = obj.polygon ?? obj.points;
@@ -985,7 +1043,7 @@ export class MapView {
       select: 'Select (Q): click, or drag a rectangle. Shift adds, Ctrl removes.',
       move: 'Move (W): drag to move the selection. X / Z lock an axis, Ctrl snaps to 10 m.',
       rotate: 'Rotate (E): drag around the pivot (D places the pivot). Ctrl snaps to 15°.',
-      scale: 'Scale (R): drag away from / toward the pivot. X / Z: one axis only, Ctrl snaps to 0.1.',
+      scale: 'Scale (R): drag away from / toward the pivot; drag the red X / green Z arrow to scale one axis only. Ctrl snaps to 0.1.',
       pivot: 'Pivot (D): click or drag to place the center for rotate / scale. C puts it back in the middle of the selection.',
     }[tool];
     this.onStatus(help);
@@ -995,14 +1053,19 @@ export class MapView {
     if (this.xform) this.cancelTransform();
     store.selMode = mode;
     store.pivot = null;
+    pruneSelection(); // vertices / edges of objects that are no longer selected
     emit('selection');
-    this.onStatus(`${{ object: 'Object', edge: 'Edge', vertex: 'Vertex' }[mode]} mode.`);
+    const name = { object: 'Object', edge: 'Edge', vertex: 'Vertex' }[mode];
+    if (mode !== 'object' && !editableIds().size) this.onStatus(`${name} mode: select an object first (Object mode, 1), then only its ${mode === 'edge' ? 'edges' : 'vertices'} can be edited.`);
+    else this.onStatus(`${name} mode.`);
   }
 
   selectAll() {
     const set = modeSet();
     set.clear();
+    const ids = editableIds();
     for (const { kind, o } of allObjects()) {
+      if (store.selMode !== 'object' && !ids.has(o.id)) continue;
       if (store.selMode === 'vertex') for (const p of pointsOf(kind, o)) !CHILD_LISTS.has(p.list) && set.add(p.key);
       else if (store.selMode === 'edge') for (const e of edgesOf(kind, o)) set.add(e.key);
       else set.add(objectKey(kind, o.id));
@@ -1069,7 +1132,12 @@ export class MapView {
       if (deg < -180) deg += 360;
       t.text = `rotate ${deg.toFixed(1)}°`;
     } else {
-      let f = Math.hypot(pos.x - px, pos.z - pz) / Math.max(Math.hypot(m0x - px, m0z - pz), 1e-3);
+      // one axis (arrow or X / Z key): the distance from the pivot along that axis; else the distance itself
+      let f =
+        t.axis === 'x' && Math.abs(m0x - px) > 1e-3 ? (pos.x - px) / (m0x - px)
+        : t.axis === 'z' && Math.abs(m0z - pz) > 1e-3 ? (pos.z - pz) / (m0z - pz)
+        : Math.hypot(pos.x - px, pos.z - pz) / Math.max(Math.hypot(m0x - px, m0z - pz), 1e-3);
+      f = Math.max(0.01, f);
       if (snap) f = Math.max(0.1, Math.round(f * 10) / 10);
       const fx = t.axis === 'z' ? 1 : f;
       const fz = t.axis === 'x' ? 1 : f;
@@ -1363,6 +1431,8 @@ export class MapView {
 function selectNewPoint(kind, id, list, index) {
   const set = modeSet();
   set.clear();
+  // its object must be selected (vertex / edge mode edit only selected objects)
+  if (store.selMode !== 'object' && !editableIds().has(id)) store.selObjects.add(objectKey(kind, id));
   if (store.selMode === 'vertex') set.add(pointKey(kind, id, list, index));
   else if (store.selMode === 'object') set.add(objectKey(kind, id));
   store.pivot = null;
@@ -1380,9 +1450,12 @@ export function selectWhole(kind, id) {
   if (!o) return;
   const set = modeSet();
   set.clear();
+  // it becomes the selected object, also in vertex / edge mode (they edit only the selected objects)
+  store.selObjects.clear();
+  store.selObjects.add(objectKey(kind, id));
   if (store.selMode === 'vertex') for (const p of pointsOf(kind, o)) !CHILD_LISTS.has(p.list) && set.add(p.key);
   else if (store.selMode === 'edge') for (const e of edgesOf(kind, o)) set.add(e.key);
-  else set.add(objectKey(kind, id));
+  pruneSelection();
   store.pivot = null;
   select({ kind, id });
 }

@@ -11,6 +11,7 @@
     "make:test-world": "node scripts/make-test-world.js"
   },
   "dependencies": {
+    "@dimforge/rapier3d-compat": "0.21.0",
     "gl-matrix": "^3.4.4"
   },
   "devDependencies": {

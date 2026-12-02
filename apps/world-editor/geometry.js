@@ -352,11 +352,28 @@ export function modeSet() {
   return store.selMode === 'vertex' ? store.selVertices : store.selMode === 'edge' ? store.selEdges : store.selObjects;
 }
 
-/** Drop selected keys whose object/point no longer exists (after undo, delete, rename). */
+/**
+ * Objects whose vertices / edges can be edited in vertex and edge mode: only the objects selected in object
+ * mode (a selected collection = its members). Nothing selected = nothing editable in those modes.
+ * (Selected height points are objects of their own, they don't make their area editable.)
+ */
+export function editableIds() {
+  const ids = new Set();
+  for (const k of store.selObjects) {
+    if (isChildPointKey(k)) continue;
+    const { id } = parseKey(k);
+    if (!isCollection(id)) ids.add(id);
+    else for (const d of withDescendants(id)) if (!isCollection(d)) ids.add(d);
+  }
+  return ids;
+}
+
+/** Drop selected keys whose object/point no longer exists (after undo, delete, rename) or is not editable. */
 export function pruneSelection() {
-  for (const k of [...store.selVertices]) if (!getPoint(k)) store.selVertices.delete(k);
-  const edges = new Set(allObjects().flatMap(({ kind, o }) => edgesOf(kind, o).map((e) => e.key)));
-  for (const k of [...store.selEdges]) if (!edges.has(k)) store.selEdges.delete(k);
   const objects = new Set(allObjects().map(({ kind, o }) => objectKey(kind, o.id)));
   for (const k of [...store.selObjects]) if (isChildPointKey(k) ? !getPoint(k) : !objects.has(k)) store.selObjects.delete(k);
+  const ids = editableIds();
+  for (const k of [...store.selVertices]) if (!getPoint(k) || !ids.has(parseKey(k).id)) store.selVertices.delete(k);
+  const edges = new Set(allObjects().flatMap(({ kind, o }) => (ids.has(o.id) ? edgesOf(kind, o).map((e) => e.key) : [])));
+  for (const k of [...store.selEdges]) if (!edges.has(k)) store.selEdges.delete(k);
 }

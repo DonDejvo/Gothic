@@ -1,11 +1,11 @@
-// Walking on foot: the camera at the eyes of a physics character (engine/physics/character.js).
+// Walking on foot: the camera at the eyes of the physics character (engine/physics/physics.js, Rapier).
 // Desktop: WASD walk, Shift run, Space jump, mouse look. Touch: left stick walk, right half look, Jump button.
 
 const MAX_PITCH = (89 * Math.PI) / 180;
-export const EYE_HEIGHT = 1.65;
+export const EYE_HEIGHT = 1.75;
 
 export class WalkController {
-  /** @param {import('../physics/character.js').Character} character */
+  /** @param {import('../physics/physics.js').Character} character */
   constructor(character) {
     this.character = character;
     this.jumpPressed = false; // set by the on-screen Jump button

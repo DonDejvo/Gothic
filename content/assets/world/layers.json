@@ -81,31 +81,6 @@
       ]
     },
     {
-      "id": "forest_needles",
-      "color": "#2f5a24",
-      "albedo": "textures/forest_needles.albedo.png",
-      "normal": "textures/forest_needles.normal.png",
-      "foliage": [
-        {
-          "card": 5,
-          "density": 1.6,
-          "height": [
-            0.3,
-            0.6
-          ]
-        },
-        {
-          "card": 6,
-          "density": 0.45,
-          "height": [
-            0.55,
-            1
-          ],
-          "shape": "rosette"
-        }
-      ]
-    },
-    {
       "id": "forest_dirt",
       "color": "#2f5a24",
       "albedo": "textures/forest_dirt.albedo.png",

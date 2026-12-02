@@ -3,7 +3,7 @@
 //
 // Shapes (3 vec4 each, see gen/caves/caveGenerator.js):
 //   [0] = a.xyz, radius at a     [1] = b.xyz, radius at b
-//   [2] = x: kind (0 chamber, 1 tunnel, 2 entrance), y: floor height
+//   [2] = x: kind (0 chamber, 1 tunnel, 2 entrance), y: floor height (tubes: at a), z: tubes: floor height at b
 //   chamber: sphere around a, cut flat below the floor height
 //   tunnel / entrance: tube from a to b, radius changing from ra to rb
 // All shapes are joined with a smooth minimum, so tunnels flow into chambers without sharp creases.
@@ -79,11 +79,12 @@ fn smin(a: f32, b: f32, k: f32) -> f32 {
   return min(a, b) - h * h * k * 0.25;
 }
 
-fn capsule(p: vec3f, a: vec3f, b: vec3f, ra: f32, rb: f32) -> f32 {
+// x = distance to the tube from a to b (radius ra -> rb), y = how far along it p is (0 at a .. 1 at b)
+fn capsule(p: vec3f, a: vec3f, b: vec3f, ra: f32, rb: f32) -> vec2f {
   let pa = p - a;
   let ba = b - a;
   let h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
-  return length(pa - ba * h) - mix(ra, rb, h);
+  return vec2f(length(pa - ba * h) - mix(ra, rb, h), h);
 }
 
 @compute @workgroup_size(4, 4, 4)
@@ -105,7 +106,9 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
       // chamber: inside the sphere AND above the floor plane (max = intersection of the two)
       ds = max(length(p - A.xyz) - A.w, K.y - p.y);
     } else {
-      ds = capsule(p, A.xyz, B.xyz, A.w, B.w);
+      let c = capsule(p, A.xyz, B.xyz, A.w, B.w);
+      // the floor slopes evenly from the floor height at a to the one at b (rock below it)
+      ds = max(c.x, mix(K.y, K.z, c.y) - p.y);
       if (K.x > 1.5) {
         shaft = min(shaft, ds);
       }
@@ -118,7 +121,10 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
 
   // Air only below the ground, or inside an entrance tube (with room for the wall roughness).
   let below = p.y - groundAt(p.xz);
-  d = max(d, min(below, shaft - prm.noise.x - 0.5));
+  // Outside the entrance tubes the cave is capped 0.3 m BELOW the ground: a whole, smooth ceiling just under the
+  // terrain (capping exactly at the ground left the cut at the ground to keep / drop those triangles at random:
+  // ragged pieces hanging around a mouth, seen from inside). The mouth and the terrain hole = the tube only.
+  d = max(d, min(below + 0.3, shaft - prm.noise.x - 0.5));
 
   field[gid.x + dims.x * (gid.y + dims.y * gid.z)] = d;
 }

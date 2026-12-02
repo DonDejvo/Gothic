@@ -103,7 +103,7 @@ async function main() {
 //   Bake lights:    every static light into the terrain light map and into every cave mesh
 // Badges in the top bar say which one is out of date.
 
-const GEOMETRY_GENERATOR = `${TERRAIN_GENERATOR}+${CAVE_GENERATOR}+${SCATTER_GENERATOR}+${WATER_GENERATOR}+shore@1+${CAVE_SCATTER_GENERATOR}`;
+const GEOMETRY_GENERATOR = `${TERRAIN_GENERATOR}+${CAVE_GENERATOR}+${SCATTER_GENERATOR}+${WATER_GENERATOR}+shore@2+${CAVE_SCATTER_GENERATOR}`;
 const LIGHTS_GENERATOR = `lights@2+${HORIZON_GENERATOR}`;
 
 /** Everything the geometry depends on. */

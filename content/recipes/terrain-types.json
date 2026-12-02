@@ -141,12 +141,8 @@
       "color": "#2f5a24",
       "textures": [
         [
-          "forest_needles",
-          0.6
-        ],
-        [
           "forest_dirt",
-          0.4
+          1
         ]
       ],
       "variationScale": 20,
@@ -512,24 +508,6 @@
             2
           ],
           "maxSlope": 50
-        },
-        {
-          "model": "pine",
-          "density": 0.4,
-          "scale": [
-            0.6,
-            1
-          ],
-          "maxSlope": 35
-        },
-        {
-          "model": "dead_tree",
-          "density": 0.1,
-          "scale": [
-            0.6,
-            0.9
-          ],
-          "maxSlope": 40
         }
       ]
     }

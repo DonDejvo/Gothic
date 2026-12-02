@@ -1,9 +1,9 @@
 // Shore map: where water is near, for foliage that only grows at the water's edge (reeds, cattails).
 // Made by Build Geometry after the water (world/shore.json + .bin): 1 byte per texel on the splat map's grid
-// (2 m), 255 = at the water's edge, 0 = away from water.
+// (2 m): 255 = IN water (no foliage at all there, also not in shallow rivers), 0..254 on land = how close the
+// water's edge is (254 = right at it, 0 = away from water).
 //
-//   in water:  255 where it is shallow (under SHALLOW meters: reeds stand in it), 0 where it is deeper
-//   on land:   255 next to the water, fading to 0 at REACH meters away, and only if the ground is at most
+//   on land:   254 next to the water, fading to 0 at REACH meters away, and only if the ground is at most
 //              BANK meters above that water's surface (not on top of a cliff above a river)
 // Distance to the water: two passes over the grid ("chamfer distance transform": each texel takes the smallest
 // of its already-visited neighbours' distance + the step to them), carrying the nearest water's surface height.
@@ -11,7 +11,8 @@
 import { WaterSurface } from '../../engine/world/waterSurface.js';
 
 export const SHORE_SPACING = 2;
-export const SHALLOW = 1.5;
+/** shore map value of a texel under water */
+export const IN_WATER = 255;
 export const REACH = 10;
 export const BANK = 6;
 
@@ -43,7 +44,7 @@ export function buildShoreMap(waterMesh, groundAt, size) {
       if (y !== null && ground[k] < y) {
         dist[k] = 0;
         level[k] = y;
-        out[k] = y - ground[k] < SHALLOW ? 255 : 0;
+        out[k] = IN_WATER;
       }
     }
   }
@@ -81,7 +82,7 @@ export function buildShoreMap(waterMesh, groundAt, size) {
   for (let k = 0; k < size * size; k++) {
     if (dist[k] === 0 || !Number.isFinite(dist[k])) continue;
     if (ground[k] - level[k] > BANK) continue;
-    out[k] = Math.round(255 * (1 - smoothstep(S, REACH, dist[k])));
+    out[k] = Math.round(254 * (1 - smoothstep(S, REACH, dist[k])));
   }
   return out;
 }

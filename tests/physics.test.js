@@ -1,91 +1,86 @@
-import { describe, expect, it } from 'vitest';
-import { PhysicsWorld } from '../engine/physics/world.js';
-import { Character } from '../engine/physics/character.js';
-import { closestSegmentTriangle } from '../engine/physics/geometry.js';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { createPhysics } from '../engine/physics/physics.js';
 
-/** A heightmap from a function of the sample position. */
-const heights = (n, f) => ({ width: n, height: n, at: (i, j) => f(Math.min(n - 1, Math.max(0, i)), Math.min(n - 1, Math.max(0, j))) });
-const run = (c, seconds, wish = [0, 0], opts = {}) => {
-  for (let t = 0; t < seconds; t += 1 / 60) c.update(1 / 60, wish, opts);
+/** A heightmap { width, height, data } from a function of the sample position (1 m apart). */
+const heightmap = (n, f) => {
+  const data = new Float32Array(n * n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) data[j * n + i] = f(i, j);
+  return { width: n, height: n, data };
 };
-
-describe('physics', () => {
-  it('segment-triangle closest points', () => {
-    const tri = [[0, 0, 0], [10, 0, 0], [0, 0, 10]];
-    const above = closestSegmentTriangle([1, 2, 1], [1, 5, 1], ...tri);
-    expect(above.t).toEqual([1, 0, 1]);
-    expect(above.s).toEqual([1, 2, 1]);
-    const through = closestSegmentTriangle([1, -1, 1], [1, 1, 1], ...tri);
-    expect(through.s[1]).toBeCloseTo(0);
-  });
-
-  it('falls onto flat ground and stands on it; jumps', () => {
-    const world = new PhysicsWorld(heights(64, () => 10));
-    const c = new Character(world);
-    c.place([30, 15, 30]);
-    run(c, 2);
-    expect(c.grounded).toBe(true);
-    expect(c.position[1]).toBeCloseTo(10, 1);
-    c.update(1 / 60, [0, 0], { jump: true });
-    run(c, 0.2);
-    expect(c.position[1]).toBeGreaterThan(10.5);
-    run(c, 2);
-    expect(c.position[1]).toBeCloseTo(10, 1);
-  });
-
-  it('walks up a gentle slope, does not slide down it standing, is stopped by a steep one', () => {
-    // 20° slope going up toward +x, then a 70° wall from x = 40
-    const slope = Math.tan((20 * Math.PI) / 180);
-    const world = new PhysicsWorld(heights(80, (i) => (i < 40 ? i * slope : 40 * slope + (i - 40) * Math.tan((70 * Math.PI) / 180))));
-    const c = new Character(world);
-    c.place([10, 10 * slope + 1, 30]);
-    run(c, 1);
-    const x0 = c.position[0];
-    run(c, 2); // standing still
-    expect(Math.abs(c.position[0] - x0)).toBeLessThan(0.05);
-    run(c, 8, [1, 0]); // walk toward the wall
-    expect(c.position[0]).toBeGreaterThan(36);
-    expect(c.position[0]).toBeLessThan(41); // can't climb the 70° wall
-  });
-
-  it('collides with object capsules (trees) and hulls (rocks), walks through plants', () => {
-    const world = new PhysicsWorld(heights(64, () => 0));
-    const tree = { bounds: [-0.5, 0, -0.5, 0.5, 10, 0.5], collider: { shapes: [{ type: 'capsule', a: [0, 0, 0], b: [0, 8, 0], r: 0.4 }] } };
-    const fern = { bounds: [-0.5, 0, -0.5, 0.5, 1, 0.5], collider: { shapes: [] } };
-    const placed = new Float32Array([30, 0, 30, 0, 1, 0, 0, 0, 30, 0, 20, 0, 1, 1, 0, 0]);
-    world.setObjects(placed, [tree, fern]);
-    const c = new Character(world);
-    c.place([25, 0, 30]);
-    run(c, 3, [1, 0]); // walk into the tree along +x
-    expect(c.position[0]).toBeLessThan(30 - 0.4 - 0.35 + 0.05);
-    c.place([25, 0, 20]);
-    run(c, 3, [1, 0]); // through the fern
-    expect(c.position[0]).toBeGreaterThan(31);
-  });
-
-  it('cave entrance holes let you walk below the terrain', () => {
-    const world = new PhysicsWorld(heights(64, () => 10));
-    world.setHoles([{ x0: 20, z0: 20, w: 10, h: 10, data: new Uint8Array(100).fill(255) }]);
-    const c = new Character(world);
-    c.place([25, 10.5, 25]);
-    run(c, 0.5);
-    expect(c.position[1]).toBeLessThan(9); // falls through the hole (no cave mesh in this test)
-  });
+const run = (c, seconds, wish = [0, 0], opts = {}, fps = 30) => {
+  const out = [];
+  for (let t = 0; t < seconds; t += 1 / fps) {
+    c.update(1 / fps, wish, opts);
+    out.push([...c.position]);
+  }
+  return out;
+};
+let make;
+beforeAll(async () => {
+  make = async (hm, holes) => {
+    const p = await createPhysics();
+    p.addTerrain(hm, holes);
+    return p;
+  };
 });
 
-describe('physics: one-sided surfaces', () => {
-  it('in a tunnel under the terrain, the terrain above does not push you down', () => {
-    // terrain at 10 m with a hole at x 20..24; a flat tunnel floor (upward facing) at 5 m from x 20 to 60
-    const world = new PhysicsWorld(heights(64, () => 10));
-    world.setHoles([{ x0: 20, z0: 28, w: 4, h: 4, data: new Uint8Array(16).fill(255) }]);
-    const floor = { vertexCount: 4, vertexStride: 12, vertexData: new Uint8Array(new Float32Array([20, 5, 26, 60, 5, 26, 60, 5, 34, 20, 5, 34]).buffer), indices: new Uint16Array([0, 3, 2, 0, 2, 1]) };
-    world.addMesh(/** @type {any} */ (floor));
-    const c = new Character(world);
-    c.place([22, 6, 30]);
-    run(c, 1); // falls through the hole onto the tunnel floor
-    expect(c.position[1]).toBeCloseTo(5, 1);
-    run(c, 3, [1, 0]); // walks along the tunnel, under the terrain
-    expect(c.position[0]).toBeGreaterThan(30);
-    expect(c.position[1]).toBeCloseTo(5, 1);
+describe('physics (Rapier)', () => {
+  it('the terrain collider matches the heightmap (heightfield layout and placement)', async () => {
+    const hm = heightmap(150, (i, j) => i * 0.3 + j * 0.1 + Math.sin(i * 0.2) * 2);
+    const p = await make(hm);
+    p.finish();
+    for (const [i, j] of [[3, 5], [70, 20], [100, 130], [64, 64], [140, 10]]) {
+      // 1 cm off the grid point (a ray exactly through a heightfield vertex can slip between its triangles)
+      expect(Math.abs(p.surfaceBelow(i + 0.01, j + 0.01) - hm.data[j * 150 + i])).toBeLessThan(0.03);
+    }
+  });
+
+  it('walking straight on flat ground goes straight: no sideways push', async () => {
+    const p = await make(heightmap(200, () => 10));
+    p.finish();
+    const c = p.createCharacter();
+    c.place([40, 10.2, 100]);
+    run(c, 1);
+    expect(c.grounded).toBe(true);
+    const path = run(c, 4, [1, 0]);
+    const drift = Math.max(...path.map((q) => Math.abs(q[2] - 100)));
+    expect(drift).toBeLessThan(0.01);
+    expect(path.at(-1)[0] - 40).toBeGreaterThan(17); // 4.5 m/s x 4 s
+    const heights = path.map((q) => q[1]);
+    expect(Math.max(...heights) - Math.min(...heights)).toBeLessThan(0.05);
+  });
+
+  it('walks up a 20° slope, a 70° slope stops it, jumping works', async () => {
+    const s20 = Math.tan((20 * Math.PI) / 180);
+    const p = await make(heightmap(150, (i) => (i < 80 ? i * s20 : 80 * s20 + (i - 80) * Math.tan((70 * Math.PI) / 180))));
+    p.finish();
+    const c = p.createCharacter();
+    c.place([30, 30 * s20 + 0.5, 70]);
+    run(c, 1);
+    run(c, 12, [1, 0]);
+    expect(c.position[0]).toBeGreaterThan(74);
+    expect(c.position[0]).toBeLessThan(82);
+    const y0 = c.position[1];
+    c.update(1 / 30, [0, 0], { jump: true });
+    run(c, 0.25);
+    expect(c.position[1]).toBeGreaterThan(y0 + 0.5);
+  });
+
+  it('trees (capsule colliders) block, plants (no collider) do not; cave entrance holes are open', async () => {
+    const p = await make(heightmap(100, () => 0), [{ x0: 60, z0: 60, w: 6, h: 6, data: new Uint8Array(36).fill(255) }]);
+    const tree = { collider: { shapes: [{ type: 'capsule', a: [0, 0, 0], b: [0, 8, 0], r: 0.4 }] } };
+    const fern = { collider: { shapes: [] } };
+    p.addObjects(new Float32Array([30, 0, 30, 0, 1, 0, 0, 0, 30, 0, 20, 0, 1, 1, 0, 0]), [tree, fern]);
+    p.finish();
+    const c = p.createCharacter();
+    c.place([25, 0.1, 30]);
+    run(c, 1.5, [1, 0]); // straight into the trunk (pushing on, the body slides around it: that's fine)
+    expect(c.position[0]).toBeLessThan(30 - 0.4 - 0.45 + 0.05);
+    c.place([25, 0.1, 20]);
+    run(c, 3, [1, 0]);
+    expect(c.position[0]).toBeGreaterThan(36);
+    c.place([63, 0.5, 63]); // over the hole
+    run(c, 1);
+    expect(c.position[1]).toBeLessThan(-2);
   });
 });

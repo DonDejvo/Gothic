@@ -2,16 +2,21 @@ import { describe, expect, it } from 'vitest';
 import { advanceHours, dayLight, sunDirection } from '../engine/world/dayCycle.js';
 
 describe('day cycle', () => {
-  it('sun rises east, highest south at noon, sets west, below at midnight', () => {
-    const rise = sunDirection(6);
+  it('sun rises east at 4:00, highest south at noon, sets west at 20:00, below at midnight', () => {
+    const rise = sunDirection(4);
     const noon = sunDirection(12);
-    const set = sunDirection(18);
+    const set = sunDirection(20);
     expect(rise[0]).toBeCloseTo(1);
     expect(rise[1]).toBeCloseTo(0);
     expect(noon[1]).toBeCloseTo(Math.sin((60 * Math.PI) / 180));
     expect(noon[2]).toBeGreaterThan(0); // +z = south
     expect(set[0]).toBeCloseTo(-1);
     expect(sunDirection(0)[1]).toBeLessThan(0);
+    // night starts late: still daylight at 19:00, no stars before 21:00, full night at midnight
+    expect(dayLight(19).sunElevation).toBeGreaterThan(5);
+    expect(dayLight(21).stars).toBeLessThan(0.2);
+    expect(dayLight(22.5).stars).toBe(1);
+    expect(dayLight(0).stars).toBe(1);
   });
 
   it('day is bright, night is moonlit with stars, colors change smoothly', () => {

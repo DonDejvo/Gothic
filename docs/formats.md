@@ -580,8 +580,9 @@ angle seen that way from 0.5 m above the ground, 0..255 = 0..90°.
 ### `world/shore.json` + `world/shore.bin`
 
 Where foliage rules with `shore: true` grow (Build Geometry, `gen/water/shore.js`): a u8 grid on the splat map's
-grid (1025 x 1025, 2 m). 255 = in water up to 1.5 m deep, or on land next to water (fading to 0 at 10 m away),
-only where the ground is at most 6 m above that water's surface; 0 elsewhere. Header like the other grids.
+grid (1025 x 1025, 2 m). 255 = under water: no foliage grows there at all (rivers, lakes; plants only along the
+banks). On land 254 next to water, fading to 0 at 10 m away, only where the ground is at most 6 m above that
+water's surface; 0 elsewhere. Header like the other grids.
 
 ### `world/lights.json`
 

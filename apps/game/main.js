@@ -5,8 +5,7 @@ import { loadObjects } from '@engine/io/objects.js';
 import { loadWater } from '@engine/io/water.js';
 import { loadHorizon } from '@engine/io/horizon.js';
 import { advanceHours, dayLight } from '@engine/world/dayCycle.js';
-import { PhysicsWorld } from '@engine/physics/world.js';
-import { Character } from '@engine/physics/character.js';
+import { createPhysics } from '@engine/physics/physics.js';
 import { EYE_HEIGHT, WalkController } from '@engine/camera/walkController.js';
 import { base64ToBytes } from '@engine/io/base64.js';
 import { Heightmap } from '@engine/world/heightmap.js';
@@ -69,9 +68,11 @@ async function main() {
   }
 
   message.textContent = 'Loading caves…';
-  // collisions: terrain (with the cave entrance holes), cave meshes, placed objects' colliders
-  const physics = new PhysicsWorld(heightmap);
-  const caves = await loadCaves(renderer, physics);
+  // collisions (Rapier): terrain (with the cave entrance holes), cave meshes, placed objects' colliders
+  const physics = await createPhysics();
+  const { bounds: caves, holes, meshes: caveMeshes } = await loadCaves(renderer);
+  physics.addTerrain(heightmap, holes);
+  for (const m of caveMeshes) physics.addMesh(m);
   await loadBakedLights(renderer);
   message.textContent = 'Loading objects…';
   const objects = await loadObjects(gpu.device);
@@ -79,8 +80,9 @@ async function main() {
     renderer.objects.setTextures(objects.textures);
     if (objects.impostors) renderer.objects.setImpostors(objects.impostors);
     renderer.objects.setObjects(objects.placed, objects.models);
-    physics.setObjects(objects.placed, objects.models);
+    physics.addObjects(objects.placed, objects.models);
   }
+  physics.finish();
   renderer.frame.setHorizon(await loadHorizon()); // terrain shadows (Build Lighting)
   const water = await loadWater(gpu.device);
   if (water) {
@@ -100,7 +102,7 @@ async function main() {
     camera.pitch = -0.2;
   }
   const fly = new FlyController();
-  const character = new Character(physics);
+  const character = physics.createCharacter();
   character.place([camera.position[0], camera.position[1] - EYE_HEIGHT, camera.position[2]]);
   const walk = new WalkController(character);
   // Walk (default) or Fly: F, or the debug panel; on touch screens a Jump button
@@ -223,15 +225,17 @@ function objectStats(objects) {
 /**
  * world/caves.json + every cave's .mesh. A cave whose mesh is missing is skipped, and so is its
  * entrance hole (no hole into nothing).
- * @returns {Promise<number[][]>} bounds of the loaded caves
+ * @returns {Promise<{ bounds: number[][], holes: any[], meshes: import('@engine/io/mesh.js').MeshData[] }>}
+ *   the loaded caves' boxes, entrance holes and meshes (for the collisions)
  */
-async function loadCaves(renderer, physics) {
+async function loadCaves(renderer) {
   const res = await fetch('/assets/world/caves.json').catch(() => null);
-  if (!res?.ok || !(res.headers.get('content-type') ?? '').includes('json')) return [];
+  if (!res?.ok || !(res.headers.get('content-type') ?? '').includes('json')) return { bounds: [], holes: [], meshes: [] };
   const info = await res.json();
   renderer.caves.setLayers(info.layers);
   const holes = [];
   const bounds = [];
+  const meshes = [];
   for (const c of info.caves) {
     const r = await fetch(`/assets/${c.mesh}`).catch(() => null);
     if (!r?.ok) {
@@ -240,13 +244,12 @@ async function loadCaves(renderer, physics) {
     }
     const mesh = parseMesh(await r.arrayBuffer());
     renderer.caves.setCave({ id: c.id, mesh });
-    physics.addMesh(mesh);
+    meshes.push(mesh);
     if (c.hole) holes.push({ ...c.hole, data: base64ToBytes(c.hole.data) });
     bounds.push(c.bounds);
   }
   renderer.setHoles(holes);
-  physics.setHoles(holes);
-  return bounds;
+  return { bounds, holes, meshes };
 }
 
 /** world/player.json: where the player starts (saved by the world editor), or null. */

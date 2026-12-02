@@ -20,15 +20,6 @@
       "generator": "grass@1",
       "time": "2026-12-01T21:43:55.282Z"
     },
-    "texture:forest_needles": {
-      "files": [
-        "textures/forest_needles.albedo.png",
-        "textures/forest_needles.normal.png"
-      ],
-      "recipeHash": "8fc914188c1e5893",
-      "generator": "soil@2",
-      "time": "2026-12-01T21:41:00.743Z"
-    },
     "texture:forest_moss": {
       "files": [
         "textures/forest_moss.albedo.png",
@@ -142,12 +133,13 @@
         "world/lights.json",
         "world/horizon.json",
         "world/horizon.bin",
-        "caves/cave_hill.mesh",
-        "caves/cave_1.mesh"
+        "caves/glade_cave.mesh",
+        "caves/rock_arch.mesh",
+        "caves/meadow_cave.mesh"
       ],
-      "recipeHash": "b6a2cb5ee080bbdb",
+      "recipeHash": "f8cb69688f186620",
       "generator": "lights@2+horizon@1",
-      "time": "2026-12-01T22:34:35.361Z"
+      "time": "2026-12-02T04:46:08.703Z"
     },
     "world:geometry": {
       "files": [
@@ -157,8 +149,9 @@
         "world/splat.json",
         "world/splat.bin",
         "world/caves.json",
-        "caves/cave_hill.mesh",
-        "caves/cave_1.mesh",
+        "caves/glade_cave.mesh",
+        "caves/rock_arch.mesh",
+        "caves/meadow_cave.mesh",
         "world/objects.json",
         "world/objects.bin",
         "world/water.mesh",
@@ -166,17 +159,17 @@
         "world/shore.json",
         "world/shore.bin"
       ],
-      "recipeHash": "7d9b6461d36ed9e3",
-      "generator": "terrain@6+cave@8+scatter@3+water@5+shore@1+cave-scatter@1",
-      "time": "2026-12-01T22:34:30.532Z"
+      "recipeHash": "2649634939fec74f",
+      "generator": "terrain@6+cave@13+scatter@4+water@5+shore@2+cave-scatter@1",
+      "time": "2026-12-02T04:45:32.777Z"
     },
     "world:player": {
       "files": [
         "world/player.json"
       ],
-      "recipeHash": "2db50fe1b0cfcb4a",
+      "recipeHash": "e64205e3c3187efb",
       "generator": "player@1",
-      "time": "2026-12-01T22:34:34.883Z"
+      "time": "2026-12-02T04:46:08.523Z"
     },
     "texture:bark_pine": {
       "files": [
@@ -321,7 +314,7 @@
       ],
       "recipeHash": "8b2265e10a77c86e",
       "generator": "model-tree@2",
-      "time": "2026-12-01T22:34:22.983Z"
+      "time": "2026-12-01T23:36:20.893Z"
     },
     "model:pine_2": {
       "files": [
@@ -331,7 +324,7 @@
       ],
       "recipeHash": "4f2bb4a14183cbab",
       "generator": "model-tree@2",
-      "time": "2026-12-01T22:34:23.023Z"
+      "time": "2026-12-01T23:36:20.926Z"
     },
     "model:pine_3": {
       "files": [
@@ -341,7 +334,7 @@
       ],
       "recipeHash": "0b0c2b96af7ad0d8",
       "generator": "model-tree@2",
-      "time": "2026-12-01T22:34:23.043Z"
+      "time": "2026-12-01T23:36:20.959Z"
     },
     "model:pine_4": {
       "files": [
@@ -351,7 +344,7 @@
       ],
       "recipeHash": "1ed09234cf5d5775",
       "generator": "model-tree@2",
-      "time": "2026-12-01T22:34:23.068Z"
+      "time": "2026-12-01T23:36:20.987Z"
     },
     "model:spruce_1": {
       "files": [
@@ -361,7 +354,7 @@
       ],
       "recipeHash": "cfb70a160594d75a",
       "generator": "model-tree@2",
-      "time": "2026-12-01T22:34:23.089Z"
+      "time": "2026-12-01T23:36:21.026Z"
     },
     "model:spruce_2": {
       "files": [
@@ -371,7 +364,7 @@
       ],
       "recipeHash": "93a0bca5c79dee1d",
       "generator": "model-tree@2",
-      "time": "2026-12-01T22:34:23.111Z"
+      "time": "2026-12-01T23:36:21.060Z"
     },
     "model:spruce_3": {
       "files": [
@@ -381,7 +374,7 @@
       ],
       "recipeHash": "790a59322ff65c14",
       "generator": "model-tree@2",
-      "time": "2026-12-01T22:34:23.148Z"
+      "time": "2026-12-01T23:36:21.094Z"
     },
     "model:spruce_4": {
       "files": [
@@ -391,7 +384,7 @@
       ],
       "recipeHash": "4528f25d7fa42187",
       "generator": "model-tree@2",
-      "time": "2026-12-01T22:34:23.169Z"
+      "time": "2026-12-01T23:36:21.129Z"
     },
     "model:broadleaf_1": {
       "files": [
@@ -401,7 +394,7 @@
       ],
       "recipeHash": "e4d6788d5310ef17",
       "generator": "model-tree@2",
-      "time": "2026-12-01T22:34:23.191Z"
+      "time": "2026-12-01T23:36:21.159Z"
     },
     "model:broadleaf_2": {
       "files": [
@@ -411,7 +404,7 @@
       ],
       "recipeHash": "84c03dfe576f27c4",
       "generator": "model-tree@2",
-      "time": "2026-12-01T22:34:23.213Z"
+      "time": "2026-12-01T23:36:21.189Z"
     },
     "model:broadleaf_3": {
       "files": [
@@ -421,7 +414,7 @@
       ],
       "recipeHash": "9fd43482fdb8c601",
       "generator": "model-tree@2",
-      "time": "2026-12-01T22:34:23.231Z"
+      "time": "2026-12-01T23:36:21.218Z"
     },
     "model:birch_1": {
       "files": [
@@ -431,7 +424,7 @@
       ],
       "recipeHash": "df030ba2638da178",
       "generator": "model-tree@2",
-      "time": "2026-12-01T22:34:23.250Z"
+      "time": "2026-12-01T23:36:21.248Z"
     },
     "model:birch_2": {
       "files": [
@@ -441,7 +434,7 @@
       ],
       "recipeHash": "fe6f2a69bf2f75df",
       "generator": "model-tree@2",
-      "time": "2026-12-01T22:34:23.267Z"
+      "time": "2026-12-01T23:36:21.276Z"
     },
     "model:dead_tree_1": {
       "files": [
@@ -451,7 +444,7 @@
       ],
       "recipeHash": "e426a2cf44250fee",
       "generator": "model-tree@2",
-      "time": "2026-12-01T22:34:23.280Z"
+      "time": "2026-12-01T23:36:21.296Z"
     },
     "model:dead_tree_2": {
       "files": [
@@ -461,7 +454,7 @@
       ],
       "recipeHash": "7b13780aedfd8dfb",
       "generator": "model-tree@2",
-      "time": "2026-12-01T22:34:23.293Z"
+      "time": "2026-12-01T23:36:21.317Z"
     },
     "model:dead_tree_3": {
       "files": [
@@ -471,7 +464,7 @@
       ],
       "recipeHash": "de4a2c78dac752a4",
       "generator": "model-tree@2",
-      "time": "2026-12-01T22:34:23.305Z"
+      "time": "2026-12-01T23:36:21.337Z"
     },
     "model:swamp_tree_1": {
       "files": [
@@ -481,7 +474,7 @@
       ],
       "recipeHash": "9bee68bbb31a9c9f",
       "generator": "model-tree@2",
-      "time": "2026-12-01T22:34:23.320Z"
+      "time": "2026-12-01T23:36:21.359Z"
     },
     "model:swamp_tree_2": {
       "files": [
@@ -491,7 +484,7 @@
       ],
       "recipeHash": "072c44d33fea58a8",
       "generator": "model-tree@2",
-      "time": "2026-12-01T22:34:23.335Z"
+      "time": "2026-12-01T23:36:21.380Z"
     },
     "model:stump_1": {
       "files": [
@@ -501,7 +494,7 @@
       ],
       "recipeHash": "4593592dff60aab4",
       "generator": "model-wood@2",
-      "time": "2026-12-01T22:34:23.347Z"
+      "time": "2026-12-01T23:36:21.401Z"
     },
     "model:stump_2": {
       "files": [
@@ -511,7 +504,7 @@
       ],
       "recipeHash": "3ade342df8bb80d5",
       "generator": "model-wood@2",
-      "time": "2026-12-01T22:34:23.360Z"
+      "time": "2026-12-01T23:36:21.421Z"
     },
     "model:stump_3": {
       "files": [
@@ -521,7 +514,7 @@
       ],
       "recipeHash": "33820b2df4eeeece",
       "generator": "model-wood@2",
-      "time": "2026-12-01T22:34:23.372Z"
+      "time": "2026-12-01T23:36:21.441Z"
     },
     "model:log_1": {
       "files": [
@@ -531,7 +524,7 @@
       ],
       "recipeHash": "aeea621f5db3496f",
       "generator": "model-wood@2",
-      "time": "2026-12-01T22:34:23.384Z"
+      "time": "2026-12-01T23:36:21.461Z"
     },
     "model:log_2": {
       "files": [
@@ -541,7 +534,7 @@
       ],
       "recipeHash": "538674408277d7ae",
       "generator": "model-wood@2",
-      "time": "2026-12-01T22:34:23.397Z"
+      "time": "2026-12-01T23:36:21.478Z"
     },
     "model:log_3": {
       "files": [
@@ -551,7 +544,7 @@
       ],
       "recipeHash": "25c3d701bae22f1d",
       "generator": "model-wood@2",
-      "time": "2026-12-01T22:34:23.409Z"
+      "time": "2026-12-01T23:36:21.495Z"
     },
     "model:boulder_1": {
       "files": [
@@ -561,7 +554,7 @@
       ],
       "recipeHash": "374c1a57b58d62f4",
       "generator": "model-rock@2",
-      "time": "2026-12-01T22:34:23.427Z"
+      "time": "2026-12-01T23:36:21.523Z"
     },
     "model:boulder_2": {
       "files": [
@@ -571,7 +564,7 @@
       ],
       "recipeHash": "8bca1bd8a9869269",
       "generator": "model-rock@2",
-      "time": "2026-12-01T22:34:23.444Z"
+      "time": "2026-12-01T23:36:21.548Z"
     },
     "model:boulder_3": {
       "files": [
@@ -581,7 +574,7 @@
       ],
       "recipeHash": "888df2641dbfb98a",
       "generator": "model-rock@2",
-      "time": "2026-12-01T22:34:23.460Z"
+      "time": "2026-12-01T23:36:21.572Z"
     },
     "model:boulder_mossy_1": {
       "files": [
@@ -591,7 +584,7 @@
       ],
       "recipeHash": "80fbe9f3b2fd9708",
       "generator": "model-rock@2",
-      "time": "2026-12-01T22:34:23.476Z"
+      "time": "2026-12-01T23:36:21.592Z"
     },
     "model:boulder_mossy_2": {
       "files": [
@@ -601,7 +594,7 @@
       ],
       "recipeHash": "866dbdd334bbb7f1",
       "generator": "model-rock@2",
-      "time": "2026-12-01T22:34:23.492Z"
+      "time": "2026-12-01T23:36:21.613Z"
     },
     "model:rock_slab_1": {
       "files": [
@@ -611,7 +604,7 @@
       ],
       "recipeHash": "44362f611943eb51",
       "generator": "model-rock@2",
-      "time": "2026-12-01T22:34:23.506Z"
+      "time": "2026-12-01T23:36:21.637Z"
     },
     "model:rock_slab_2": {
       "files": [
@@ -621,7 +614,7 @@
       ],
       "recipeHash": "26936ad401322cdc",
       "generator": "model-rock@2",
-      "time": "2026-12-01T22:34:23.519Z"
+      "time": "2026-12-01T23:36:21.659Z"
     },
     "model:rock_slab_3": {
       "files": [
@@ -631,7 +624,7 @@
       ],
       "recipeHash": "1bf3b01c7e9788ff",
       "generator": "model-rock@2",
-      "time": "2026-12-01T22:34:23.534Z"
+      "time": "2026-12-01T23:36:21.680Z"
     },
     "model:rock_slab_4": {
       "files": [
@@ -641,7 +634,7 @@
       ],
       "recipeHash": "fbb4f47bb3cd5dea",
       "generator": "model-rock@2",
-      "time": "2026-12-01T22:34:23.548Z"
+      "time": "2026-12-01T23:36:21.701Z"
     },
     "model:stones_1": {
       "files": [
@@ -649,9 +642,9 @@
         "models/stones_1.impostor.color.png",
         "models/stones_1.impostor.normal.png"
       ],
-      "recipeHash": "b38d03af737e778a",
+      "recipeHash": "20fb91b2259a2391",
       "generator": "model-rock@2",
-      "time": "2026-12-01T22:34:23.560Z"
+      "time": "2026-12-01T23:36:21.721Z"
     },
     "model:stones_2": {
       "files": [
@@ -659,9 +652,9 @@
         "models/stones_2.impostor.color.png",
         "models/stones_2.impostor.normal.png"
       ],
-      "recipeHash": "e17e5ce8b97f36b1",
+      "recipeHash": "e45db1e3e0521d6a",
       "generator": "model-rock@2",
-      "time": "2026-12-01T22:34:23.573Z"
+      "time": "2026-12-01T23:36:21.741Z"
     },
     "model:stones_3": {
       "files": [
@@ -669,9 +662,9 @@
         "models/stones_3.impostor.color.png",
         "models/stones_3.impostor.normal.png"
       ],
-      "recipeHash": "4b24b090166e5c08",
+      "recipeHash": "dbcd005ca2a3285b",
       "generator": "model-rock@2",
-      "time": "2026-12-01T22:34:23.585Z"
+      "time": "2026-12-01T23:36:21.759Z"
     },
     "model:stones_4": {
       "files": [
@@ -679,9 +672,9 @@
         "models/stones_4.impostor.color.png",
         "models/stones_4.impostor.normal.png"
       ],
-      "recipeHash": "edfafcd97cf8ac37",
+      "recipeHash": "b078b8d729393414",
       "generator": "model-rock@2",
-      "time": "2026-12-01T22:34:23.598Z"
+      "time": "2026-12-01T23:36:21.779Z"
     },
     "model:bush_1": {
       "files": [
@@ -691,7 +684,7 @@
       ],
       "recipeHash": "7a2b894e529f6052",
       "generator": "model-plant@2",
-      "time": "2026-12-01T22:34:23.612Z"
+      "time": "2026-12-01T23:36:21.799Z"
     },
     "model:bush_2": {
       "files": [
@@ -701,7 +694,7 @@
       ],
       "recipeHash": "afcc3226df7ce925",
       "generator": "model-plant@2",
-      "time": "2026-12-01T22:34:23.625Z"
+      "time": "2026-12-01T23:36:21.817Z"
     },
     "model:bush_3": {
       "files": [
@@ -711,7 +704,7 @@
       ],
       "recipeHash": "9410023edcfb2314",
       "generator": "model-plant@2",
-      "time": "2026-12-01T22:34:23.639Z"
+      "time": "2026-12-01T23:36:21.836Z"
     },
     "model:fern_1": {
       "files": [
@@ -721,7 +714,7 @@
       ],
       "recipeHash": "7860bb1b15363b43",
       "generator": "model-plant@2",
-      "time": "2026-12-01T22:34:23.651Z"
+      "time": "2026-12-01T23:36:21.854Z"
     },
     "model:fern_2": {
       "files": [
@@ -731,7 +724,7 @@
       ],
       "recipeHash": "0ffbbb0c40f1c7d4",
       "generator": "model-plant@2",
-      "time": "2026-12-01T22:34:23.663Z"
+      "time": "2026-12-01T23:36:21.870Z"
     },
     "model:reeds_1": {
       "files": [
@@ -741,7 +734,7 @@
       ],
       "recipeHash": "debfaf86789de179",
       "generator": "model-plant@2",
-      "time": "2026-12-01T22:34:23.676Z"
+      "time": "2026-12-01T23:36:21.888Z"
     },
     "model:reeds_2": {
       "files": [
@@ -751,7 +744,7 @@
       ],
       "recipeHash": "20a880ff26170988",
       "generator": "model-plant@2",
-      "time": "2026-12-01T22:34:23.689Z"
+      "time": "2026-12-01T23:36:21.908Z"
     },
     "texture:water": {
       "files": [
@@ -824,7 +817,7 @@
       ],
       "recipeHash": "584169e21bffdaf2",
       "generator": "model-mushroom@3",
-      "time": "2026-12-01T22:34:23.705Z"
+      "time": "2026-12-01T23:36:21.933Z"
     },
     "model:mushroom_small_2": {
       "files": [
@@ -834,7 +827,7 @@
       ],
       "recipeHash": "a6773ff183b54fcf",
       "generator": "model-mushroom@3",
-      "time": "2026-12-01T22:34:23.719Z"
+      "time": "2026-12-01T23:36:21.954Z"
     },
     "model:mushroom_small_3": {
       "files": [
@@ -844,7 +837,7 @@
       ],
       "recipeHash": "377b6faeece7ad9c",
       "generator": "model-mushroom@3",
-      "time": "2026-12-01T22:34:23.734Z"
+      "time": "2026-12-01T23:36:21.974Z"
     },
     "model:mushroom_red_1": {
       "files": [
@@ -854,7 +847,7 @@
       ],
       "recipeHash": "9a812adeab0b5f68",
       "generator": "model-mushroom@3",
-      "time": "2026-12-01T22:34:23.751Z"
+      "time": "2026-12-01T23:36:21.992Z"
     },
     "model:mushroom_red_2": {
       "files": [
@@ -864,7 +857,7 @@
       ],
       "recipeHash": "65edab574c57ebc3",
       "generator": "model-mushroom@3",
-      "time": "2026-12-01T22:34:23.765Z"
+      "time": "2026-12-01T23:36:22.017Z"
     },
     "model:mushroom_big_1": {
       "files": [
@@ -872,9 +865,9 @@
         "models/mushroom_big_1.impostor.color.png",
         "models/mushroom_big_1.impostor.normal.png"
       ],
-      "recipeHash": "26489324d69e2e7e",
+      "recipeHash": "9e7c787cedc5fc77",
       "generator": "model-mushroom@3",
-      "time": "2026-12-01T22:34:23.777Z"
+      "time": "2026-12-01T23:36:22.034Z"
     },
     "model:mushroom_big_2": {
       "files": [
@@ -882,9 +875,9 @@
         "models/mushroom_big_2.impostor.color.png",
         "models/mushroom_big_2.impostor.normal.png"
       ],
-      "recipeHash": "9149bbdad8488115",
+      "recipeHash": "b5b8d917f373a406",
       "generator": "model-mushroom@3",
-      "time": "2026-12-01T22:34:23.790Z"
+      "time": "2026-12-01T23:36:22.054Z"
     },
     "model:mushroom_cave_1": {
       "files": [
@@ -894,7 +887,7 @@
       ],
       "recipeHash": "1762c5252447539c",
       "generator": "model-mushroom@3",
-      "time": "2026-12-01T22:34:23.801Z"
+      "time": "2026-12-01T23:36:22.073Z"
     },
     "model:mushroom_cave_2": {
       "files": [
@@ -904,7 +897,7 @@
       ],
       "recipeHash": "452fcd8d89f33de7",
       "generator": "model-mushroom@3",
-      "time": "2026-12-01T22:34:23.814Z"
+      "time": "2026-12-01T23:36:22.092Z"
     },
     "model:roots_1": {
       "files": [
@@ -914,7 +907,7 @@
       ],
       "recipeHash": "3d2b04abdfd2b4ef",
       "generator": "model-roots@1",
-      "time": "2026-12-01T22:34:23.827Z"
+      "time": "2026-12-01T23:36:22.114Z"
     },
     "model:roots_2": {
       "files": [
@@ -924,7 +917,7 @@
       ],
       "recipeHash": "d7705b8fd1764d76",
       "generator": "model-roots@1",
-      "time": "2026-12-01T22:34:23.840Z"
+      "time": "2026-12-01T23:36:22.134Z"
     },
     "model:roots_3": {
       "files": [
@@ -934,7 +927,7 @@
       ],
       "recipeHash": "2c437072dd45eacd",
       "generator": "model-roots@1",
-      "time": "2026-12-01T22:34:23.855Z"
+      "time": "2026-12-01T23:36:22.154Z"
     },
     "texture:mushroom_cap_poison": {
       "files": [

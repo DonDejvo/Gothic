@@ -135,14 +135,24 @@ export function currentOffset(kind, o, groundAt) {
   return round(a.y - parentHeightAt(hp.kind, hp.o, a.x, a.z, groundAt));
 }
 
+/** Chambers and bend points relative to the first chamber: changes when the cave itself is edited,
+ * not when the whole cave is moved (or follows its parent). */
+function caveShape(cave) {
+  const a = cave.nodes[0]?.p ?? [0, 0, 0];
+  const rel = (p) => `${round(p[0] - a[0])},${round(p[1] - a[1])},${round(p[2] - a[2])}`;
+  return [cave.nodes.map((n) => n.id + ':' + rel(n.p)).join(' '), ...(cave.tunnels ?? []).map((t) => (t.via ?? []).map(rel).join(' '))].join('|');
+}
+
 /**
  * Puts every following object at its target height, parents before children (a light under a cave
  * under an area: the cave moves first). Changes the world in place, no undo step of its own (call it
  * inside / right after the edit that moved things). Returns how many objects changed
  * (dryRun: only counts them).
+ * keepEdits (after a user edit): a following cave whose own chambers changed in this edit keeps them
+ * (its offset is updated) instead of being moved back; compared with the undo snapshot taken before the edit.
  * @param {(x: number, z: number) => number} groundAt
  */
-export function alignToParents(groundAt, { dryRun = false } = {}) {
+export function alignToParents(groundAt, { dryRun = false, keepEdits = false } = {}) {
   const objects = allObjects();
   const kinds = new Map(objects.map(({ kind, o }) => [o.id, kind]));
   const byId = new Map(objects.map(({ o }) => [o.id, o]));
@@ -153,7 +163,19 @@ export function alignToParents(groundAt, { dryRun = false } = {}) {
   };
   const todo = objects.filter(({ kind, o }) => followsParent(kind, o)).sort((a, b) => depth(a.o) - depth(b.o));
   let changed = 0;
+  let prev; // the world before this edit (undo snapshot), parsed only if a following cave needs it
   for (const { kind, o } of todo) {
+    if (kind === 'cave' && keepEdits) {
+      // The cave's own chambers were edited (height, position, deleted chamber 0, ...): keep the edit and take the
+      // new offset. Moving the whole cave to the target would shift ALL chambers by the edited chamber's change.
+      prev ??= JSON.parse(store.undo.at(-1) ?? '{}');
+      const old = (prev.caves ?? []).find((c) => c.id === o.id);
+      if (old && caveShape(old) !== caveShape(o)) {
+        const off = currentOffset(kind, o, groundAt);
+        if (!dryRun && Number.isFinite(off)) o.yOffset = off;
+        continue;
+      }
+    }
     const y = targetHeight(kind, o, groundAt, kinds);
     if (!Number.isFinite(y)) continue; // e.g. on the ground before any terrain exists
     if (Math.abs(y - anchorOf(kind, o).y) > 1e-6) {

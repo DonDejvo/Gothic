@@ -5,7 +5,10 @@
 //   3. surface nets -> triangles; drop triangles above the terrain surface              (CPU)
 //   4. hole mask: terrain points where the cave is open to the sky                      (CPU)
 //
-// An entrance tube runs from its chamber to 3 m above the ground at the entrance point. It is the
+// Floors: tunnels / entrance tubes have a floor sloping evenly between the chamber floors at their ends (see
+// caveShapes), so the floor runs smoothly through chambers and tunnels.
+//
+// An entrance tube runs from its chamber's floor up to the ground at the entrance point. It is the
 // only shape allowed to break through the ground, wherever it meets the surface: a vertical shaft
 // makes a round hole, a horizontal tunnel into a hillside an elongated mouth on the slope. The
 // hole mask is read back from the field itself, so the terrain hole always matches the mouth.
@@ -18,7 +21,7 @@ import { bakeVertices } from '../lights/bake.js';
 /** Byte offset of the baked light (rgba8) in each 24-byte cave vertex. */
 export const CAVE_BAKED_OFFSET = 20;
 
-export const CAVE_GENERATOR = 'cave@8'; // 8: baked static lights per vertex; // 7: per-vertex region textures (underground types); // 4: only entrances break the ground, hole mask from the field; 5: exact cut at the ground; 6: caves.json layers = slope rule
+export const CAVE_GENERATOR = 'cave@13'; // 13: capped 0.3 m below the ground outside entrance tubes (no ragged pieces at mouths); 12: tube floors slope from chamber floor to chamber floor, only the largest connected piece kept (no loose pieces at mouths); 11: entrance tube bottom meets the ground (no lip); 10: tunnels between flat-floored chambers run along the floors; 9: flat floors in tunnels / entrances between flat-floored chambers, hole mask over the whole height a terrain cell spans (steep faces); // 8: baked static lights per vertex; // 7: per-vertex region textures (underground types); // 4: only entrances break the ground, hole mask from the field; 5: exact cut at the ground; 6: caves.json layers = slope rule
 
 export const VOXEL = 0.5; // meters between grid corners
 const MAX_CORNERS = 12_000_000; // ~48 MB of floats; above this the voxel size grows
@@ -32,23 +35,37 @@ const SMOOTH_JOIN = 1.5; // meters over which tunnels blend into chambers
 export function caveShapes(cave, groundAt) {
   const shapes = [];
   const nodes = new Map(cave.nodes.map((n) => [n.id, n]));
-  for (const n of cave.nodes) {
-    // floor 0 = round bottom, 1 = cut flat at 40 % of the radius below the center
-    const floorY = n.p[1] - n.r * (1 - 0.6 * (n.floor ?? 0));
-    shapes.push({ kind: 0, a: n.p, ra: n.r, b: n.p, rb: n.r, floorY });
-  }
+  // floor 0 = round bottom, 1 = cut flat at 40 % of the radius below the center
+  const floorOf = (n) => n.p[1] - n.r * (1 - 0.6 * (n.floor ?? 0));
+  for (const n of cave.nodes) shapes.push({ kind: 0, a: n.p, ra: n.r, b: n.p, rb: n.r, floorY: floorOf(n), floorB: 0 });
+  // Tubes (tunnels, entrances): the floor slopes evenly from the floor at one end to the floor at the other (a
+  // chamber's floor = its flat cut, or its lowest point; a via point = an axis point). The tube's axis runs
+  // FLOOR_UP x radius above that floor and the floor cuts its round bottom flat (walkable width ~1.4 x radius), so
+  // chambers and tunnels meet at the same floor height: no steps up into a tunnel, no trench below a chamber.
+  const FLOOR_UP = 0.7;
+  const tube = (kind, pts, floors, ra, rb) => {
+    const last = pts.length - 1;
+    for (let i = 0; i < last; i++) {
+      const ta = ra + ((rb - ra) * i) / last;
+      const tb = ra + ((rb - ra) * (i + 1)) / last;
+      const axis = (p, f, r) => [p[0], f + FLOOR_UP * r, p[2]];
+      shapes.push({ kind, a: axis(pts[i], floors[i], ta), ra: ta, b: axis(pts[i + 1], floors[i + 1], tb), rb: tb, floorY: floors[i], floorB: floors[i + 1] });
+    }
+  };
   for (const t of cave.tunnels ?? []) {
     const a = nodes.get(t.from);
     const b = nodes.get(t.to);
     if (!a || !b) continue;
-    const path = [a.p, ...(t.via ?? []), b.p];
-    for (let i = 0; i + 1 < path.length; i++) shapes.push({ kind: 1, a: path[i], ra: t.r, b: path[i + 1], rb: t.r, floorY: 0 });
+    const via = t.via ?? [];
+    tube(1, [a.p, ...via, b.p], [floorOf(a), ...via.map((v) => v[1] - FLOOR_UP * t.r), floorOf(b)], t.r, t.r);
   }
   for (const e of cave.entrances ?? []) {
     const n = nodes.get(e.node);
     if (!n) continue;
-    const top = [e.at[0], groundAt(e.at[0], e.at[1]) + 3, e.at[1]];
-    shapes.push({ kind: 2, a: n.p, ra: Math.min(e.r, n.r), b: top, rb: e.r, floorY: 0 });
+    // from the chamber's floor up to the ground at the entrance point: the floor meets the ground there, no lip
+    // (a vertical shaft: the sloped floor stays below the tube, it is just a round shaft)
+    const ground = groundAt(e.at[0], e.at[1]);
+    tube(2, [n.p, [e.at[0], ground, e.at[1]]], [floorOf(n), ground], Math.min(e.r, n.r), e.r);
   }
   return shapes;
 }
@@ -100,7 +117,7 @@ export class CaveGenerator {
     // GPU: density field
     const { device } = this;
     const shapeData = new Float32Array(shapes.length * 12);
-    shapes.forEach((s, i) => shapeData.set([...s.a, s.ra, ...s.b, s.rb, s.kind, s.floorY, 0, 0], i * 12));
+    shapes.forEach((s, i) => shapeData.set([...s.a, s.ra, ...s.b, s.rb, s.kind, s.floorY, s.floorB, 0], i * 12));
     // terrain heights under the grid, 1 m apart (the shader interpolates between them)
     const gx0 = Math.floor(lo[0]) - 1;
     const gz0 = Math.floor(lo[2]) - 1;
@@ -156,7 +173,7 @@ export class CaveGenerator {
     // CPU: surface nets, then drop the part of the entrance tubes above the ground (they may break
     // through the surface, so their walls would stick up out of the hole)
     const net = surfaceNets(field, dims[0], dims[1], dims[2], lo, voxel);
-    const clipped = clipAtGround(net, groundAt);
+    const clipped = largestPiece(clipAtGround(net, groundAt));
     const mesh = packMesh(clipped.positions, clipped.normals, clipped.indices);
     await addRegionLayers(mesh, regionsAt);
     bakeVertices(mesh, lights, CAVE_BAKED_OFFSET);
@@ -174,6 +191,52 @@ export class CaveGenerator {
       },
     };
   }
+}
+
+/**
+ * Keep only the largest connected piece of the mesh (triangles sharing vertices). Cutting at the ground leaves small
+ * loose pieces near a mouth (bits of ceiling under a bump of the ground): from outside the terrain hides them, from
+ * inside the cave they hang in the air.
+ */
+function largestPiece(m) {
+  const vcount = m.positions.length / 3;
+  const parent = Int32Array.from({ length: vcount }, (_, i) => i);
+  const root = (v) => {
+    while (parent[v] !== v) v = parent[v] = parent[parent[v]];
+    return v;
+  };
+  const idx = m.indices;
+  for (let t = 0; t < idx.length; t += 3) {
+    const a = root(idx[t]);
+    parent[root(idx[t + 1])] = a;
+    parent[root(idx[t + 2])] = root(a);
+  }
+  const count = new Map();
+  for (let t = 0; t < idx.length; t += 3) {
+    const r = root(idx[t]);
+    count.set(r, (count.get(r) ?? 0) + 1);
+  }
+  let best = -1;
+  let bestN = 0;
+  for (const [r, n] of count) if (n > bestN) [best, bestN] = [r, n];
+  // only the kept triangles and their vertices
+  const remap = new Int32Array(vcount).fill(-1);
+  const pos = [];
+  const nrm = [];
+  const out = [];
+  for (let t = 0; t < idx.length; t += 3) {
+    if (root(idx[t]) !== best) continue;
+    for (let k = 0; k < 3; k++) {
+      const v = idx[t + k];
+      if (remap[v] < 0) {
+        remap[v] = pos.length / 3;
+        pos.push(m.positions[v * 3], m.positions[v * 3 + 1], m.positions[v * 3 + 2]);
+        nrm.push(m.normals[v * 3], m.normals[v * 3 + 1], m.normals[v * 3 + 2]);
+      }
+      out.push(remap[v]);
+    }
+  }
+  return { positions: Float32Array.from(pos), normals: Float32Array.from(nrm), indices: out };
 }
 
 /**
@@ -263,9 +326,24 @@ function holeMask(field, dims, lo, voxel, groundAt) {
     for (let i = 0; i < w; i++) {
       const x = x0 + i;
       const z = z0 + j;
-      if (sample(x, groundAt(x, z) - 0.25, z) < 0) {
-        open[j * w + i] = 1;
-        any = true;
+      // The terrain triangles around this point span the heights between it and its neighbours (on a steep face
+      // several meters): open if the cave reaches the surface anywhere in that range (half way to each
+      // neighbour), not only at the point itself. Otherwise a mouth in a steep face stays covered except for
+      // a thin strip, and single points left standing inside a mouth become floating terrain pieces.
+      const g = groundAt(x, z);
+      let lo = g;
+      let hi = g;
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const gn = groundAt(x + dx, z + dz);
+        lo = Math.min(lo, (g + gn) / 2);
+        hi = Math.max(hi, (g + gn) / 2);
+      }
+      for (let y = lo - 0.25; y <= hi - 0.25 + 1e-3; y += 0.5) {
+        if (sample(x, y, z) < 0) {
+          open[j * w + i] = 1;
+          any = true;
+          break;
+        }
       }
     }
   }

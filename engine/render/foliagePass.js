@@ -101,6 +101,7 @@ export class FoliagePass {
         { binding: 4, resource: { buffer: this.args } },
         { binding: 5, resource: { buffer: this.params } },
         { binding: 6, resource: this.shoreTexture.createView() },
+        { binding: 7, resource: terrain.holeTexture.createView() }, // cave mouths: no foliage there
       ],
     });
   }

@@ -2,12 +2,16 @@
 // (which are also the fog color), how much the stars show. Pure math, no GPU (tested in tests/dayCycle.test.js).
 //
 // Time in hours, 0..24 (12 = noon). One game day = 24 real minutes by default (1 game hour per real minute).
-// Sun path: rises in the east (+x) at 6:00, highest in the south (+z) at 12:00 (SUN_PEAK above the horizon), sets in
-// the west (-x) at 18:00. The moon is opposite the sun: rises at 18:00, highest at midnight.
+// Sun path (a long summer day, user decision: night starts late): rises in the east (+x) at SUNRISE (4:00), highest in
+// the south (+z) at 12:00 (SUN_PEAK above the horizon), sets in the west (-x) at SUNSET (20:00); twilight until ~21:30, dark from ~22:00.
+// The 16 hours of day and 8 hours of night each run through half a circle; below the horizon the motion is eased
+// (slow right after sunset and before sunrise). The moon is opposite the sun: highest at midnight.
 // At night the "sun" light of the shaders is the moon (dim, blue): one light, everything else stays the same.
 
 export const DAY_MINUTES = 24; // real minutes per game day
 export const SUN_PEAK = (60 * Math.PI) / 180;
+export const SUNRISE = 4;
+export const SUNSET = 20;
 
 /** Light keys by sun elevation (degrees): [elevation, sun color, sky zenith, sky horizon]. Linear colors. */
 const KEYS = [
@@ -25,7 +29,12 @@ const smooth = (t) => t * t * (3 - 2 * t);
 
 /** Direction toward the sun at `hours` (unit vector). */
 export function sunDirection(hours) {
-  const h = ((hours - 6) / 12) * Math.PI; // 0 at sunrise, PI at sunset
+  const t = (((hours - SUNRISE) % 24) + 24) % 24; // hours since sunrise
+  const day = SUNSET - SUNRISE;
+  // night: eased (slow near sunset and sunrise), so the sun stays just below the horizon for a long twilight and
+  // real darkness comes late (~22:00)
+  const u = (t - day) / (24 - day);
+  const h = t < day ? (t / day) * Math.PI : Math.PI + ((1 - Math.cos(u * Math.PI)) / 2) * Math.PI; // 0 at sunrise, PI at sunset
   return [Math.cos(h), Math.sin(h) * Math.sin(SUN_PEAK), Math.sin(h) * Math.cos(SUN_PEAK)];
 }
 

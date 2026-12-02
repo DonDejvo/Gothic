@@ -20,7 +20,7 @@ import { bindSaveShortcut } from '@ui/shortcuts.js';
 import { selectAllRow } from '@ui/selectAll.js';
 
 const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
-const GROUND_TEXTURE = 'forest_needles';
+const GROUND_TEXTURE = 'forest_dirt';
 
 const state = {
   recipe: /** @type {any} */ (null),

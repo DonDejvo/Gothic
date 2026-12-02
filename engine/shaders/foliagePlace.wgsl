@@ -55,7 +55,25 @@ struct Tuft {
 @group(1) @binding(3) var<storage, read_write> tufts: array<Tuft>;
 @group(1) @binding(4) var<storage, read_write> args: array<atomic<u32>>; // drawIndirect: 18, count, 0, 0
 @group(1) @binding(5) var<uniform> prm: Params;
-@group(1) @binding(6) var shoreMap: texture_2d<f32>; // 1 = at the water's edge, 0 = away from water (same grid as splat)
+@group(1) @binding(6) var shoreMap: texture_2d<f32>;
+@group(1) @binding(7) var holeMask: texture_2d<f32>; // cave mouths (terrain holes), 1 texel per meter; 1 x 1 = none
+
+// near a cave mouth? (the hole itself and 2 m around it: no grass hanging over the opening)
+fn nearHole(p: vec2f) -> bool {
+  let dims = vec2<i32>(textureDimensions(holeMask));
+  if (dims.x < 2) {
+    return false;
+  }
+  for (var dz = -2; dz <= 2; dz += 2) {
+    for (var dx = -2; dx <= 2; dx += 2) {
+      let t = clamp(vec2<i32>(floor(p)) + vec2<i32>(dx, dz), vec2<i32>(0), dims - 1);
+      if (textureLoad(holeMask, t, 0).r > 0.5) {
+        return true;
+      }
+    }
+  }
+  return false;
+} // 1 = in water (nothing grows), else ~1 = at the water's edge .. 0 = away from water (same grid as splat)
 
 const SLOTS = 8u;
 const RULES_PER_LAYER = 4u;
@@ -119,6 +137,9 @@ fn place(@builtin(global_invocation_id) gid: vec3u) {
     }
     let ground = groundAt(p);
     let dist = distance(vec3f(p.x, ground, p.y), cam); // 3D: from high up, the ground is far away
+    if (nearHole(p)) {
+      continue;
+    }
     if (dist > prm.radius) {
       continue;
     }
@@ -130,6 +151,9 @@ fn place(@builtin(global_invocation_id) gid: vec3u) {
     // the rules of that texture (shore rules only as much as the shore map says): does slot s exist at their
     // total density, and which rule is it?
     let shore = textureLoad(shoreMap, t, 0).r;
+    if (shore > 0.999) {
+      continue; // in water (shore map 255): no plants inside rivers / lakes, only along the banks
+    }
     var dens: array<f32, 4>;
     var total = 0.0;
     for (var r = 0u; r < RULES_PER_LAYER; r++) {

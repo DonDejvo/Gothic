@@ -145,7 +145,9 @@ fn fs(in: VsOut) -> @location(0) vec4f {
   // Seen from BELOW (camera under this surface): looking up steeply you see the sky through a bright round
   // "window" (light bends into the water, ~48° around straight up); flatter than that the surface is a mirror
   // reflecting the water below (total internal reflection), so it looks like the murky water itself.
-  let below = frame.camPos.y < in.world.y;
+  // Only when the camera really is under water (frame.water.x, CPU lookup): a river surface uphill is higher than
+  // the eye too, and was drawn as opaque murky water when looked at from a low angle.
+  let below = frame.water.x > 0.5 && frame.camPos.y < in.world.y;
   let up = -v.y + bend.x * 0.06 * rough; // how steeply we look up at this point, wobbled by the ripples
   let window = smoothstep(0.6, 0.75, up);
   let skyThrough = mix(frame.skyHorizon.rgb, frame.skyZenith.rgb, 0.6) * 0.8 + frame.sunColor.rgb * pow(max(dot(-v, frame.sunDir.xyz), 0.0), 40.0);

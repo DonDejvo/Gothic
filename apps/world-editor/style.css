@@ -292,3 +292,15 @@ button.play.stop {
 .add-item:hover:not(:disabled) {
   background: var(--panel2);
 }
+
+/* the clicked height point, shown above the area's fields */
+.selected-point {
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  padding: 4px 8px 8px;
+  margin-bottom: 10px;
+}
+.selected-point h3 {
+  color: var(--accent);
+  margin-top: 4px;
+}

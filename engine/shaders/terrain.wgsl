@@ -47,6 +47,7 @@ struct VsOut {
   @location(0) world: vec3f,
   @location(1) gridPos: vec2f,
   @location(2) @interpolate(flat) level: f32,
+  @location(3) hole: f32, // 1 at a vertex standing in a cave hole; > 0 anywhere in a triangle touching one
 }
 
 fn heightAt(t: vec2<i32>) -> f32 {
@@ -93,6 +94,11 @@ fn vs(input: VsIn) -> VsOut {
   o.clip = frame.viewProj * vec4f(o.world, 1.0);
   o.gridPos = vec2f(c);
   o.level = f32(info & 7u);
+  o.hole = 0.0;
+  if (HOLES) {
+    let t = clamp(vec2<i32>(round(xz)), vec2<i32>(0), vec2<i32>(textureDimensions(holeMask)) - vec2<i32>(1));
+    o.hole = select(0.0, 1.0, textureLoad(holeMask, t, 0).r > 0.5);
+  }
   return o;
 }
 
@@ -179,8 +185,12 @@ fn fs(input: VsOut) -> @location(0) vec4f {
   }
 
   if (HOLES) {
+    // Whole triangles that touch a hole vertex are dropped (hole > 0 inside them). Cutting by the mask per
+    // pixel instead left steep slivers of terrain hanging over mouths in cliff faces (a triangle from a
+    // high rim point down into the hole is half outside the mask). The per-pixel test stays for coarse squares
+    // (2 m+ cells: their vertices can miss a small hole).
     let uv = (xz + 0.5) / vec2f(textureDimensions(holeMask));
-    if (textureSampleLevel(holeMask, surfaceSampler, uv, 0.0).r > 0.5) {
+    if (input.hole > 1e-4 || textureSampleLevel(holeMask, surfaceSampler, uv, 0.0).r > 0.5) {
       discard; // the cave mesh below shows through
     }
   }

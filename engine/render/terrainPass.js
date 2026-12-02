@@ -91,7 +91,7 @@ export class TerrainPass {
         { binding: 3, visibility: F, texture: { sampleType: 'float', viewDimension: '2d-array' } },
         { binding: 4, visibility: F, sampler: { type: 'filtering' } },
         { binding: 5, visibility: F, buffer: { type: 'uniform' } },
-        { binding: 6, visibility: F, texture: { sampleType: 'float' } }, // hole mask
+        { binding: 6, visibility: VF, texture: { sampleType: 'float' } }, // hole mask (vertex: per-vertex hole flag)
         { binding: 7, visibility: F, texture: { sampleType: 'float' } }, // baked light
       ],
     });

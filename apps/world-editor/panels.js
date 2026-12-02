@@ -404,8 +404,21 @@ function areaProps(a, ctx) {
       list.splice(i + d, 0, a);
     });
   const sel = store.selection;
-  const activeH = sel?.part?.type === 'height' ? sel.part.index : -1;
+  const activeH = sel?.part?.type === 'height' && sel.id === a.id ? sel.part.index : -1;
+  const hp = a.heights[activeH];
+  const setH = (c, v) => edit(() => (a.heights[activeH] = a.heights[activeH].map((x, j) => (j === c ? v : x))));
   return [
+    // the clicked height point first (a big area can have hundreds of them in the table below)
+    hp
+      ? h(
+          'div',
+          { class: 'selected-point' },
+          h('h3', null, `Height point ${activeH + 1} of ${a.heights.length}`),
+          field('height (m)', num(hp[2], (v) => setH(2, v), { step: 0.5 }), 'absolute height of the ground here'),
+          field('x', num(hp[0], (v) => setH(0, v))),
+          field('z', num(hp[1], (v) => setH(1, v))),
+        )
+      : null,
     renameField(a, 'area'),
     field('terrain type', typeSelect(a.type, (v) => edit(() => (a.type = v)))),
     field('edge (m)', num(a.edge, (v) => edit(() => (a.edge = Math.max(0, v)))), 'width of the blend with neighbouring areas: small = cliff, large = gentle slope'),

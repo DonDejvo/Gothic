@@ -65,6 +65,7 @@ export class Renderer {
   setHoles(holes) {
     this.holes = holes;
     this.terrain.setHoles(holes);
+    this.foliage.setTerrain(this.terrain); // the hole mask texture was replaced
   }
 
   /** Baked light of static lights on the terrain (patches from world/lights.json). */

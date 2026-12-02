@@ -5,7 +5,7 @@
 // For every rule a jittered grid: cells of sqrt(1000 / density) meters, one candidate per cell at a
 // random spot inside it (so objects are spread evenly, never in clumps or rows). A candidate is kept when
 //  - the topmost area there has the rule's terrain type (later areas are drawn on top, like the terrain),
-//  - it is not on a path / river (line width / 2 + 1 m) and not under a lake's water,
+//  - it is not on a path / river (line width / 2 + 1 m), not under a lake's water, not in a cave mouth,
 //  - the ground is not steeper than maxSlope.
 // Every cell uses its own hash (cell x, cell z, seed), so the result doesn't depend on the order of
 // anything and the same recipe always gives the same placement.
@@ -17,7 +17,7 @@ import { curvedWorld } from '../recipes/curved.js';
 
 /** Floats per placed object: x, y, z, yaw (radians), scale, model index, 0, 0. */
 export const OBJECT_FLOATS = 8;
-export const SCATTER_GENERATOR = 'scatter@3'; // 2: nothing under lake water, 3: curved outlines
+export const SCATTER_GENERATOR = 'scatter@4'; // 2: nothing under lake water, 3: curved outlines, 4: cave mouths kept free
 
 /**
  * @param {any} world        world.json
@@ -43,6 +43,9 @@ export function scatterObjects(recipeWorld, terrainTypes, models, ground) {
   const lines = (world.lines ?? []).map((l) => ({ ...l, box: boxOf(l.points, l.width / 2 + 1) }));
   const areaBoxes = areas.map((a) => boxOf(a.polygon, 0));
   const lakes = areas.filter((a) => a.water);
+  // cave mouths stay free (no trunk or rock in the way in or out): entrance radius + 4 m
+  const mouths = (world.caves ?? []).flatMap((c) => (c.entrances ?? []).map((e) => [e.at[0], e.at[1], (e.r ?? 3) + 4]));
+  const atMouth = (x, z) => mouths.some(([mx, mz, r]) => Math.hypot(x - mx, z - mz) < r);
 
   /** terrain type of the topmost area containing (x, z), or null */
   const typeAt = (x, z) => {
@@ -95,7 +98,7 @@ export function scatterObjects(recipeWorld, terrainTypes, models, ground) {
             const yaw = hash2(cx, cz, seed + 3) * Math.PI * 2;
             const model = choices[Math.floor(hash2(cx, cz, seed + 4) * choices.length) % choices.length];
             const g = ground.sample(x, z);
-            if (underLake(lakes, x, z, g)) continue;
+            if (underLake(lakes, x, z, g) || atMouth(x, z)) continue;
             const y = g - 0.15 * scale; // sink a little so nothing floats on slopes
             out.push(round2(x), round2(y), round2(z), round3(yaw), round3(scale), model, 0, 0);
             perModel[rule.model] = (perModel[rule.model] ?? 0) + 1;
