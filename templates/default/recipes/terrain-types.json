@@ -510,7 +510,9 @@
           "maxSlope": 50
         }
       ]
-    }
+    },
+    {"id": "field", "color": "#b89a50", "underground": "dirt", "textures": [["field_soil", 1]], "variationScale": 40, "detail": {"amplitude": 0.2, "scale": 40}, "scatter": [{"model": "straw_bale", "density": 0.15, "scale": [0.9, 1.1], "maxSlope": 20}], "single": [{"model": "scarecrow"}]},
+    {"id": "pasture", "color": "#7aa848", "underground": "dirt", "textures": [["grass_short", 0.8], ["grass_dry", 0.2]], "variationScale": 30, "detail": {"amplitude": 0.4, "scale": 30}, "scatter": [{"model": "stones", "density": 0.3, "scale": [0.6, 1.2], "maxSlope": 40}], "fence": {"model": "fence"}}
   ],
   "slope": {
     "texture": "rock_cliff",

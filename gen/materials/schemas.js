@@ -9,9 +9,9 @@ const num = (d, min, max, step = 0.01) => ({ type: 'number', default: d, min, ma
 const choice = (d, options) => ({ type: 'choice', default: d, options });
 const seed = { type: 'seed', default: 1 };
 
-export const DEBRIS = ['none', 'needles', 'leaves', 'pebbles', 'cracks', 'ruts', 'puddles'];
+export const DEBRIS = ['none', 'needles', 'leaves', 'pebbles', 'cracks', 'ruts', 'puddles', 'furrows'];
 export const BARK_STYLES = ['plates', 'furrows', 'birch', 'smooth'];
-export const CARD_SHAPES = ['needles', 'leaves', 'fern', 'reeds', 'grass', 'flowers'];
+export const CARD_SHAPES = ['needles', 'leaves', 'fern', 'reeds', 'grass', 'flowers', 'wheat'];
 
 /** Generators whose textures have alpha (cut-outs, not tiling): A.a = coverage instead of height. */
 export const ALPHA_GENERATORS = new Set(['card']);
@@ -35,7 +35,7 @@ export const SCHEMAS = {
   },
   soil: {
     version: 2,
-    about: 'Ground: dirt, forest floor, mud, sand. Debris adds needles, leaves, pebbles, cracks, wheel ruts or puddles.',
+    about: 'Ground: dirt, forest floor, mud, sand, fields. Debris adds needles, leaves, pebbles, cracks, wheel ruts, puddles or plowed furrows (8 per texture, along v).',
     params: {
       seed,
       baseColor: color('#5a4630'),
@@ -95,7 +95,7 @@ export const SCHEMAS = {
   },
   card: {
     version: 4,
-    about: 'Cut-out cards for crowns and plants (alpha, no tiling): needle tufts, leaf clusters, fern fronds, reeds, grass, flowers. Attach point = bottom middle.',
+    about: 'Cut-out cards for crowns and plants (alpha, no tiling): needle tufts, leaf clusters, fern fronds, reeds, grass, flowers, wheat (accent = ear color). Attach point = bottom middle.',
     params: {
       seed,
       shape: choice('needles', CARD_SHAPES),
@@ -137,6 +137,67 @@ export const SCHEMAS = {
       foamColor: color('#e8ece6'),
       colorVariation: num(0.05, 0, 0.5),
       bumpiness: num(16, 0, 20, 0.5), // ripples are gentle slopes: they need a strong normal map
+    },
+  },
+  planks: {
+    version: 1,
+    about: 'Wooden boards (walls, floors, fences, furniture, beams). Tiles. Boards run along u, stacked along v; pieces joined at staggered places.',
+    params: {
+      seed,
+      baseColor: color('#7a5a3c'),
+      colorVariation: num(0.12, 0, 0.5),
+      boards: num(4, 1, 16, 1),
+      joints: num(1, 1, 4, 1),
+      grain: num(0.6, 0, 1),
+      knots: num(0.4, 0, 1),
+      weathering: num(0.3, 0, 1),
+      weatherColor: color('#8a8478'),
+      gapColor: color('#1e1610'),
+      bumpiness: num(8, 0, 20, 0.5),
+    },
+  },
+  thatch: {
+    version: 1,
+    about: 'Straw: thatched roofs, straw bales. Tiles. Rows of straw along v (each overlapping the one below), strands running down.',
+    params: {
+      seed,
+      baseColor: color('#b09858'),
+      colorVariation: num(0.2, 0, 0.5),
+      rows: num(6, 1, 16, 1),
+      strands: num(90, 16, 256, 1),
+      age: num(0.3, 0, 1),
+      darkColor: color('#5a5040'),
+      bumpiness: num(10, 0, 20, 0.5),
+    },
+  },
+  cloth: {
+    version: 1,
+    about: 'Woven cloth: grain sacks (coarse burlap), bed linen (fine). Tiles.',
+    params: {
+      seed,
+      baseColor: color('#a8906a'),
+      colorVariation: num(0.1, 0, 0.5),
+      threads: num(48, 8, 128, 1),
+      coarseness: num(0.5, 0, 1),
+      stains: num(0.2, 0, 1),
+      stainColor: color('#5a4a34'),
+      bumpiness: num(6, 0, 20, 0.5),
+    },
+  },
+  plaster: {
+    version: 1,
+    about: 'Daub / plaster walls between timber frames. Tiles. Lumpy clay, hairline cracks, straw bits, dirty patches.',
+    params: {
+      seed,
+      baseColor: color('#c8b898'),
+      colorVariation: num(0.15, 0, 0.5),
+      lumps: num(0.5, 0, 1),
+      cracks: num(0.3, 0, 1),
+      straw: num(0.3, 0, 1),
+      strawColor: color('#b09858'),
+      dirt: num(0.3, 0, 1),
+      dirtColor: color('#6a5a44'),
+      bumpiness: num(6, 0, 20, 0.5),
     },
   },
   rings: {

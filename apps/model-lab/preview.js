@@ -143,7 +143,7 @@ export class ModelPreview {
     const mu = new Uint32Array(mdata);
     all.forEach((m, i) => {
       const sphere = m.sphere ?? [0, 0, 0, 1];
-      writeModel(mf, mu, i, { sphere, impostorSphere: m.impostorSphere ?? sphere, impostorFrom: Infinity, impostorLayer: i, range: this.pool.ranges[i], shading: m.shading });
+      writeModel(mf, mu, i, { sphere, impostorSphere: m.impostorSphere ?? sphere, impostorFrom: Infinity, impostorLayer: i, range: this.pool.ranges[i], shading: m.shading, spin: m.spin });
     });
     device.queue.writeBuffer(this.models, 0, mdata);
     // lists: per shading variant every cluster of every item with it ((item << 12) | cluster), then the impostors
@@ -204,6 +204,27 @@ export class ModelPreview {
     this.impostorTextures = t;
     this.objects.setImpostors(t);
     this.showImpostors = true;
+  }
+
+  /** Free the GPU data of the shown models (another tool is shown); setTextures / setModels build it again. */
+  release() {
+    this.pool?.vertices.destroy();
+    this.pool?.indices.destroy();
+    this.pool = null;
+    this.visible?.destroy();
+    this.visible = null;
+    this.drawGroup = null;
+    this.lists = null;
+    this.items = [];
+    this.impostorTextures?.albedo.destroy();
+    this.impostorTextures?.normal.destroy();
+    this.impostorTextures = null;
+    this.showImpostors = false;
+    this.lineVertex?.destroy();
+    this.lineVertex = null;
+    this.lineCount = 0;
+    this.depth?.destroy();
+    this.depth = null;
   }
 
   /** Point the orbit at a box (min xyz, max xyz). */

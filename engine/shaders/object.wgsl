@@ -69,6 +69,8 @@ struct VsOut {
   @location(10) bary: vec3f,
 }
 
+const SPIN_SPEED = 0.6; // windmill sails, radians per second (about 6 turns a minute)
+
 // Wind: the whole object leans with slow gusts, the tips flutter faster. weight 0 = never moves.
 fn windOffset(world: vec3f, weight: f32, scale: f32) -> vec3f {
   let t = frame.camPos.w;
@@ -91,13 +93,24 @@ fn vs(@builtin(vertex_index) corner: u32, @builtin(instance_index) instance: u32
     return o;
   }
   let input = fetchVertex(indices[m.firstIndex + triangle * 3u + corner % 3u]);
-  let local = input.position * inst.scale;
+  var mpos = input.position;
+  var mnrm = input.normal.xyz;
+  if ((input.extra.w & 4u) != 0u) {
+    // windmill sails: turn around the model's axis along x through (spinY, spinZ); each mill at its own phase
+    let a = frame.camPos.w * SPIN_SPEED + dot(inst.pos.xz, vec2f(0.37, 0.71));
+    let c = cos(a);
+    let s = sin(a);
+    let q = mpos.yz - vec2f(m.spinY, m.spinZ);
+    mpos = vec3f(mpos.x, vec2f(c * q.x - s * q.y, s * q.x + c * q.y) + vec2f(m.spinY, m.spinZ));
+    mnrm = vec3f(mnrm.x, c * mnrm.y - s * mnrm.z, s * mnrm.y + c * mnrm.z);
+  }
+  let local = mpos * inst.scale;
   var world = inst.pos + rotateYaw(local, inst.yaw);
   world += windOffset(world, f32(input.extra.y) / 255.0, inst.scale);
   o.world = world;
   o.local = local;
-  o.normal = rotateYaw(input.normal.xyz, inst.yaw);
-  o.localNormal = input.normal.xyz;
+  o.normal = rotateYaw(mnrm, inst.yaw);
+  o.localNormal = mnrm;
   o.yaw = inst.yaw;
   o.daylight = 1.0 - inst.dark;
   o.flags = input.extra.w;

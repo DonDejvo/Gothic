@@ -99,7 +99,25 @@ export async function mount(el, context) {
       setStatus('Saved recipes/textures.json.');
     },
     isModified: () => state.lib.size !== state.savedSize || state.lib.textures.some((t) => state.saved.get(t.id) !== recipeHash(t)) || state.saved.size !== state.lib.textures.length,
+    // another tool's tab: free the GPU textures (the thumbnails are plain canvases and stay); back: the shown one again
+    hide: () => {
+      thumbQueue.clear();
+      for (const id of [...state.generated.keys()]) dropGenerated(id);
+      preview.show(null);
+    },
+    show: () => {
+      if (state.current && !state.generated.has(state.current)) regenerate(state.current, false);
+    },
   };
+}
+
+/** Free one generated texture pair (GPU). */
+function dropGenerated(id) {
+  const tex = state.generated.get(id);
+  if (!tex) return;
+  tex.a.destroy();
+  tex.b.destroy();
+  state.generated.delete(id);
 }
 
 // ---------------------------------------------------------------- generation
@@ -130,6 +148,8 @@ function scheduleThumb(id) {
       if (!tex || !row) continue;
       const { a } = await generator.read(tex);
       drawThumb(row.thumb, a, tex.size);
+      // keep only the shown texture on the GPU (48 textures at 512² were ~100 MB); others are made again when selected
+      if (next !== state.current && !thumbQueue.has(next)) dropGenerated(next);
     }
     thumbRunning = false;
   })();
@@ -234,6 +254,7 @@ function select(id) {
   state.current = id;
   ctx.saveUiState({ current: id });
   for (const [rid, r] of state.rows) r.row.classList.toggle('current', rid === id);
+  if (id && !state.generated.has(id) && entryById(id)) regenerate(id, false);
   preview.show(state.generated.get(id) ?? null);
   buildParams();
 }

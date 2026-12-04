@@ -19,8 +19,8 @@ struct Model {
   triangleCount: u32,
   clusterCount: u32,     // ceil(triangleCount / CLUSTER_TRIANGLES)
   shading: u32,          // 0 opaque, 1 cutout, 2 triplanar: which mesh draw it goes into
-  pad0: u32,
-  pad1: u32,
+  spinY: f32,            // windmill sails: vertices flagged "spins" (4) turn around the axis along model x
+  spinZ: f32,            //   through (y, z) = (spinY, spinZ), model space
 }
 
 // Meshes are drawn in clusters: cluster c of a model = its triangles c * 64 .. c * 64 + 63 (the model lab sorts

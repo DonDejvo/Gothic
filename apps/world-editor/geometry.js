@@ -3,7 +3,7 @@
 // A point = one editable 2D position, addressed by a key string:
 //   "<kind>/<id>/<list>/<index>"   e.g. "area/valley_floor/polygon/3", "cave/cave_hill/nodes/0"
 // lists: polygon (areas), points (lines), heights (areas), nodes (caves),
-//        via.<t> (bend points of cave tunnel t), pos (lights, player, empties)
+//        via.<t> (bend points of cave tunnel t), pos (lights, player, empties, placed models)
 //
 // Parenting: any object may have `parent` = id of another object (ids are unique across kinds).
 // Positions stay in world coordinates; transforming an object in object mode also transforms all
@@ -16,7 +16,7 @@ import { SpatialGrid, segmentHitsRect } from '@engine/math/spatialGrid.js';
 import { distanceToSegment } from '@engine/math/polygon.js';
 import { curveOutline, curvePieces } from '@engine/math/curve.js';
 
-export const KINDS = ['area', 'line', 'cave', 'light', 'player', 'empty', 'collection'];
+export const KINDS = ['area', 'line', 'cave', 'light', 'player', 'empty', 'model', 'collection'];
 
 /** Collections only group objects: no shape, no position, never hit on the map. */
 export const isCollection = (id) => allObjects().some(({ kind, o }) => kind === 'collection' && o.id === id);
@@ -40,7 +40,7 @@ export function pointsOf(kind, o) {
     add('polygon', o.polygon, (p) => p);
     add('heights', o.heights, (p) => p);
   } else if (kind === 'line') add('points', o.points, (p) => p);
-  else if (kind === 'light' || kind === 'player' || kind === 'empty') add('pos', [o.p], (p) => [p[0], p[2]]);
+  else if (kind === 'light' || kind === 'player' || kind === 'empty' || kind === 'model') add('pos', [o.p], (p) => [p[0], p[2]]);
   else if (kind === 'cave') {
     add('nodes', o.nodes, (n) => [n.p[0], n.p[2]]);
     o.nodes.forEach((n, i) => (out[i].r = n.r)); // chambers are circles: clicking anywhere on one counts

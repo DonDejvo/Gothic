@@ -18,6 +18,8 @@ import { encodeMesh, parseMesh } from '@engine/io/mesh.js';
 import { bakeTerrain, bakeVertices, LIGHTMAP_SPACING } from '@gen/lights/bake.js';
 import { scatterObjects, SCATTER_GENERATOR } from '@gen/scatter/scatter.js';
 import { scatterCaves, CAVE_SCATTER_GENERATOR } from '@gen/scatter/caveScatter.js';
+import { placeFences, placeModels, placeSingles, PLACED_GENERATOR } from '@gen/scatter/placed.js';
+import { pointInPolygon, distanceToSegment } from '@engine/math/polygon.js';
 import { bakeHorizon, HORIZON_GENERATOR } from '@gen/bake/horizon.js';
 import { buildWater, WATER_GENERATOR } from '@gen/water/water.js';
 import { buildShoreMap, SHORE_SPACING } from '@gen/water/shore.js';
@@ -94,7 +96,10 @@ export async function mount(el, context) {
     if (what === 'world' || what === 'terrain') updateStatus();
   });
 
-  app.models = (await loadJsonOr('/assets/models/models.json', { models: [] })).models.map((m) => ({ id: m.id, group: m.group }));
+  app.models = (await loadJsonOr('/assets/models/models.json', { models: [] })).models.map((m) => ({ id: m.id, group: m.group, bounds: m.bounds, ...(m.interior ? { interior: m.interior } : {}) }));
+  store.models = app.models;
+  const modelRecipe = await loadJsonOr('/recipes/models.json', { models: [] });
+  store.furnish = Object.fromEntries(modelRecipe.models.filter((m) => m.furnish).map((m) => [m.id, m.furnish]));
   await loadExistingTerrain();
   if (migrateCaves(store.world)) setInfo('Caves converted to the new format (entrances = tunnels crossing the ground): check them and Save.');
   updateStatus();
@@ -170,13 +175,18 @@ function restoreUiState() {
 //   Bake lights:    every static light into the terrain light map + the cave vertices, + the horizon map
 // Badges in the top bar say which one is out of date.
 
-const GEOMETRY_GENERATOR = `${TERRAIN_GENERATOR}+${SCATTER_GENERATOR}+${WATER_GENERATOR}+shore@2+${CAVE_GENERATOR}+${CAVE_SCATTER_GENERATOR}`;
+const GEOMETRY_GENERATOR = `${TERRAIN_GENERATOR}+${SCATTER_GENERATOR}+${WATER_GENERATOR}+shore@2+${CAVE_GENERATOR}+${CAVE_SCATTER_GENERATOR}+${PLACED_GENERATOR}`;
+/** the ground texture painted under placed buildings (no grass grows through their floors) */
+const BUILDING_GROUND = 'path_dirt';
 const LIGHTS_GENERATOR = `lights@2+${HORIZON_GENERATOR}`;
 
 /** Everything the geometry depends on. */
 const geometryRecipeInput = () => ({
   terrain: terrainRecipeInput(store.world, store.types, store.textures), // includes the terrain types' scatter rules
   models: app.models,
+  // hand-placed models and how buildings are furnished
+  placed: (store.world.models ?? []).map(({ id, model, p, yaw, scale }) => ({ id, model, x: p[0], z: p[2], yaw, scale })),
+  furnish: store.furnish,
   // the cave shapes (not editor-only fields such as the parent)
   caves: (store.world.caves ?? []).map(({ id, seed, nodes, tunnels, roughness }) => ({ id, seed, nodes, tunnels, roughness })),
 });
@@ -211,6 +221,16 @@ async function buildGeometry() {
   await saveRecipe();
 
   const { heights, splat, size, splatSize } = store.terrain;
+  // hand-placed models (+ furniture inside buildings) and fences: on the new ground; their footprints get a ground
+  // texture without grass (painted into the splat map before it is saved) and keep scattered trees out
+  const ground0 = (x, z) => store.terrain.heightmap.sample(x, z);
+  const placed = placeModels(store.world, app.models, store.furnish, ground0);
+  const fences = placeFences(store.world, store.types, app.models, ground0);
+  const singles = placeSingles(store.world, store.types, app.models, ground0); // e.g. one scarecrow per field
+  fences.data.push(...singles.data);
+  fences.count += singles.count;
+  fences.warnings.push(...singles.warnings);
+  paintFootprints(splat, splatSize, placed.buildings, terrainTextureList(store.textures).findIndex((t) => t.id === BUILDING_GROUND));
   let lo = Infinity;
   let hi = -Infinity;
   for (const h of heights) {
@@ -256,14 +276,19 @@ async function buildGeometry() {
 
   // objects scattered by the terrain types' rules (trees, rocks, ...)
   setInfo('Scattering objects…');
-  const surface = withoutOpenings(scatterObjects(store.world, store.types, app.models, store.terrain.heightmap), caveResults);
+  const surface = withoutFootprints(withoutOpenings(scatterObjects(store.world, store.types, app.models, store.terrain.heightmap), caveResults), placed.buildings);
   // + objects on the cave floors and ceilings (terrain-types.json caveScatter: mushrooms, stones, roots)
   const inCaves = scatterCaves(caveResults, store.types.caveScatter ?? [], app.models, groundAt, store.world.seed ?? 0);
-  const data = new Float32Array(surface.data.length + inCaves.data.length);
+  const data = new Float32Array(surface.data.length + inCaves.data.length + placed.data.length + fences.data.length);
   data.set(surface.data);
   data.set(inCaves.data, surface.data.length);
-  const scattered = { data, count: surface.count + inCaves.count, perModel: { ...surface.perModel } };
+  data.set(placed.data, surface.data.length + inCaves.data.length);
+  data.set(fences.data, surface.data.length + inCaves.data.length + placed.data.length);
+  const scattered = { data, count: surface.count + inCaves.count + placed.count + fences.count, perModel: { ...surface.perModel } };
   for (const [id, n] of Object.entries(inCaves.perModel)) scattered.perModel[`${id} (caves)`] = n;
+  for (const [id, n] of Object.entries(placed.perModel)) scattered.perModel[`${id} (placed)`] = n;
+  if (fences.count) scattered.perModel['fence sections + one-per-area'] = fences.count;
+  for (const w of [...placed.warnings, ...fences.warnings]) console.warn(w);
   await saveFile('assets/world/objects.bin', new Uint8Array(scattered.data.buffer));
   await saveFile('assets/world/objects.json', JSON.stringify({ format: 'gothic-objects', version: 1, count: scattered.count, floatsPerObject: 8, models: app.models.map((m) => m.id) }, null, 2) + '\n');
   files.push('world/objects.json', 'world/objects.bin');
@@ -302,6 +327,52 @@ async function buildGeometry() {
  * @param {{ data: Float32Array, count: number, perModel: Record<string, number> }} scattered  8 floats per object
  * @param {import('@gen/caves/caveGenerator.js').CaveResult[]} caves
  */
+/**
+ * Splat texels under placed buildings (+ 0.8 m around them): one ground texture without foliage, so no grass grows
+ * through the floors. u32 per texel = bytes layer A, layer B, weight of B, hole.
+ */
+function paintFootprints(splat, splatSize, buildings, layer) {
+  if (layer < 0 || !buildings.length) return;
+  const spacing = 2; // meters per splat texel (world/splat.json)
+  for (const poly of buildings) {
+    const xs = poly.map((p) => p[0]);
+    const zs = poly.map((p) => p[1]);
+    const i0 = Math.max(0, Math.floor((Math.min(...xs) - 1) / spacing));
+    const i1 = Math.min(splatSize - 1, Math.ceil((Math.max(...xs) + 1) / spacing));
+    const j0 = Math.max(0, Math.floor((Math.min(...zs) - 1) / spacing));
+    const j1 = Math.min(splatSize - 1, Math.ceil((Math.max(...zs) + 1) / spacing));
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const x = i * spacing;
+        const z = j * spacing;
+        const near = pointInPolygon(x, z, poly) || poly.some((p, k) => distanceToSegment(x, z, p, poly[(k + 1) % poly.length]) < 0.8);
+        if (!near) continue;
+        const k = j * splatSize + i;
+        splat[k] = (layer | (layer << 8)) | (splat[k] & 0xff000000); // keep the hole byte
+      }
+    }
+  }
+}
+
+/** Scattered objects (trees, rocks) out of placed buildings (+ 1.5 m around them). */
+function withoutFootprints(scattered, buildings) {
+  if (!buildings.length) return scattered;
+  const keep = [];
+  const perModel = {};
+  for (let o = 0; o < scattered.count; o++) {
+    const x = scattered.data[o * 8];
+    const z = scattered.data[o * 8 + 2];
+    if (buildings.some((poly) => pointInPolygon(x, z, poly) || poly.some((p, k) => distanceToSegment(x, z, p, poly[(k + 1) % poly.length]) < 1.5))) continue;
+    keep.push(o);
+    const m = app.models[scattered.data[o * 8 + 5]];
+    const id = m?.group ?? m?.id ?? '?';
+    perModel[id] = (perModel[id] ?? 0) + 1;
+  }
+  const data = new Float32Array(keep.length * 8);
+  keep.forEach((o, i) => data.set(scattered.data.subarray(o * 8, o * 8 + 8), i * 8));
+  return { data, count: keep.length, perModel };
+}
+
 function withoutOpenings(scattered, caves) {
   const tiles = new Map();
   for (const c of caves) for (const t of c.holeTiles) tiles.set(`${t.i},${t.j}`, [...(tiles.get(`${t.i},${t.j}`) ?? []), t.data]);

@@ -6,6 +6,7 @@ import { createDevice, GpuUnsupportedError } from '@engine/gpu/device.js';
 import { Game } from '@engine/game/game.js';
 import { GRAPHICS_DEFAULTS, loadLocalGraphics, saveLocalGraphics, setGraphics } from '@engine/game/settings.js';
 import { renderGraphicsForm } from '@engine/game/graphicsForm.js';
+import { installPackFetch, loadPack } from '@engine/io/pack.js';
 
 const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 const message = $('message');
@@ -22,10 +23,20 @@ main().catch((err) => {
 
 async function main() {
   const gpu = await createDevice(); // first: an unsupported browser gets its message before anything else
+  // a built game: all assets in one file (engine/io/pack.js), downloading already while the settings are shown
+  let progress = '';
+  const pack = loadPack((loaded, total) => {
+    const mb = (b) => (b / 1048576).toFixed(0);
+    progress = total ? `Loading ${mb(loaded)} / ${mb(total)} MB…` : `Loading ${mb(loaded)} MB…`;
+    if (!message.hidden) message.textContent = progress;
+  });
   await chooseGraphics();
   message.hidden = false;
-  message.textContent = 'Loading…';
+  message.textContent = progress || 'Loading…';
+  const loaded = await pack;
+  const release = loaded ? installPackFetch(loaded) : () => {};
   const game = await Game.load(gpu, $('stage'), { onProgress: (t) => (message.textContent = t) });
+  release(); // everything is on the GPU / in the game now: the pack's memory can go
   message.hidden = true;
   Object.assign(globalThis, { game }); // for poking around in the browser console
   game.start();

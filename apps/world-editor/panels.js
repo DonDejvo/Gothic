@@ -17,6 +17,7 @@ const KINDS = [
   { kind: 'light', title: 'Light', hint: 'static, baked' },
   { kind: 'player', title: 'Player start', hint: 'where the game (and ▶ Play) starts; only one' },
   { kind: 'empty', title: 'Empty', hint: 'just a position: parent things to it to move them together' },
+  { kind: 'model', title: 'Model', hint: 'a house, barn, mill, fence, prop... placed by hand' },
   { kind: 'collection', title: 'Collection', hint: 'a folder to group similar objects; no position' },
 ];
 const TITLE = Object.fromEntries(KINDS.map((k) => [k.kind, k.title]));
@@ -163,7 +164,7 @@ function startAdd(kind, ctx) {
     selectWhole('collection', id);
     ctx.onStatus(`Created ${id}${under}. Put objects in it with their "parent" field (Hierarchy).`);
   } else {
-    const tool = { cave: 'placeCave', light: 'placeLight', player: 'placePlayer', empty: 'placeEmpty' }[kind];
+    const tool = { cave: 'placeCave', light: 'placeLight', player: 'placePlayer', empty: 'placeEmpty', model: 'placeModel' }[kind];
     setTool({ name: tool, parent });
     ctx.onStatus(`New ${TITLE[kind].toLowerCase()}${under}: click on the map where it should be.`);
   }
@@ -188,7 +189,7 @@ function renderProps(el, ctx) {
     el.replaceChildren(...[summary, ...worldProps(ctx)].filter(Boolean));
     return;
   }
-  const parts = [...{ area: areaProps, line: lineProps, cave: caveProps, light: lightProps, player: playerProps, empty: emptyProps, collection: collectionProps }[sel.kind](obj, ctx), ...parentFields(obj, sel.kind, ctx)];
+  const parts = [...{ area: areaProps, line: lineProps, cave: caveProps, light: lightProps, player: playerProps, empty: emptyProps, model: modelProps, collection: collectionProps }[sel.kind](obj, ctx), ...parentFields(obj, sel.kind, ctx)];
   el.replaceChildren(
     ...[summary, h('h2', null, `${sel.kind}: ${obj.id}`)].filter(Boolean),
     ...parts.filter(Boolean),
@@ -244,6 +245,26 @@ function playerProps(pl, ctx) {
     renameField(pl, 'player'),
     field('facing yaw (°)', num(pl.yaw ?? 0, (v) => edit(() => (pl.yaw = ((Math.round(v) % 360) + 360) % 360))), '0 = north (up on the map), 90 = east; rotate (E) turns it too'),
     h('p', { class: 'dim' }, 'Where the player (camera) starts: y = the feet, the eyes are 1.7 m higher. Saved with the recipe; the game reads it from content/assets/world/player.json.'),
+  ];
+}
+
+function modelProps(m, ctx) {
+  statusFn = ctx.onStatus;
+  // groups first (a variant picked per object), then single variants
+  const groups = [...new Set(store.models.map((x) => x.group ?? x.id))];
+  const ids = store.models.map((x) => x.id).filter((id) => !groups.includes(id));
+  const options = [...groups, ...ids];
+  if (!options.includes(m.model)) options.unshift(m.model);
+  return [
+    renameField(m, 'model'),
+    field(
+      'model',
+      h('select', { onchange: (e) => edit(() => (m.model = store.lastModel = e.target.value)) }, ...options.map((id) => h('option', { value: id, selected: id === m.model }, id))),
+      'a group (each placed object gets one of its variants) or one variant; Export in the model lab to see new ones here',
+    ),
+    field('facing yaw (°)', num(m.yaw ?? 0, (v) => edit(() => (m.yaw = ((Math.round(v) % 360) + 360) % 360))), 'where its front (doorway) faces: 0 = north (up on the map), 90 = east; rotate (E) turns it too'),
+    field('scale', num(m.scale ?? 1, (v) => edit(() => (m.scale = Math.max(0.1, Math.round(v * 100) / 100))), { step: 0.05 })),
+    h('p', { class: 'dim' }, 'Stands on the highest ground under it (Build Geometry). Buildings get furnished inside by the rules of their model (models.json "furnish"); trees and grass keep out of them.'),
   ];
 }
 

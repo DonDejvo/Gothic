@@ -129,6 +129,8 @@ more textures from the library and adds its own small-scale height detail.
 | `detail.scale` | Size of those bumps in meters. |
 | `caveScatter` | (Top level, next to `types`.) Objects on the cave meshes: `[{ "model": "mushroom_cave", "density": 40, "scale": [0.7, 1.5], "surface": "floor" }]`. `surface` = `floor` (triangles facing up) or `ceiling` (facing down; models hang from their origin, e.g. `roots`), density per 1000 m² of that surface. Placed on the cave mesh by Build Geometry (`gen/scatter/caveScatter.js`), never on the strip at an opening (the terrain's own rules cover that ground). |
 | `scatter` | Optional. Objects placed on this type by "Build Geometry": `[{ "model": "pine", "density": 8, "scale": [0.7, 1.3], "maxSlope": 35 }]`. `model` = a model group (entry id in `recipes/models.json`, e.g. `pine` = all its variants; each placed object gets one variant, picked by hash) or a single variant id, `density` = objects per 1000 m², `scale` = random range, `maxSlope` = degrees. Jittered grid (one candidate per cell), skipped on paths/rivers and outside areas of this type; see `gen/scatter/scatter.js`. |
+| `fence` | Optional. `{ "model": "fence" }`: Build Geometry puts sections of this model (one section = the model along its +x, post to post) along the curved outline of every area of this type, evenly spaced (each scaled a little to fit), with a gap where a path / river crosses the outline (`gen/scatter/placed.js` placeFences). Used by `pasture` (fenced meadow). |
+| `single` | Optional. `[{ "model": "scarecrow" }]`: exactly ONE of each per area of this type (a field: one scarecrow), at a hashed spot inside the area, 5 m or more from its edge and off paths, turned randomly (`gen/scatter/placed.js` placeSingles). |
 | `slope` | On every terrain type, slopes steeper than `fromDeg` fade into `texture`, fully at `toDeg`. Cliffs get rock automatically. |
 
 ## 3. World map: `recipes/world.json`
@@ -333,7 +335,23 @@ y is stored in the file as usual (the game never computes it).
 At most one. `p` = the feet (the camera's eyes are 1.7 m higher), `yaw` = facing direction in degrees,
 0 = north (-z, up on the map), 90 = east (+x). Exported as `assets/world/player.json` on every recipe save.
 
-### 3.7 Empties and collections (grouping, editor only)
+### 3.7 Placed models (houses, barns, mills, props)
+
+```json
+"models": [ { "id": "model_1", "model": "house", "p": [1012, 54.2, 980], "yaw": 180, "scale": 1, "parent": "farm" } ]
+```
+| Field | Meaning |
+|---|---|
+| `model` | A model group of `recipes/models.json` (each placed object gets one of its variants, by a hash of its id) or one variant id. |
+| `p` | Position. Build Geometry sets the height itself: the ground there; a building (a model with `interior`) stands on the HIGHEST ground under its footprint (its stone foundation reaches 1 m down). |
+| `yaw` | Degrees: where the model's front (+z, a building's doorway) faces. 0 = north (-z), 90 = east. The game turns the model by yaw + 180°. |
+| `scale` | Optional, default 1. |
+
+Build Geometry (`gen/scatter/placed.js`): the model + for buildings the furniture of their group's `furnish` rules
+(`recipes/models.json`), trees / rocks of the scatter rules kept 1.5 m out of building footprints, and the splat map
+under them (+ 0.8 m) set to `path_dirt` (no grass grows through the floors).
+
+### 3.8 Empties and collections (grouping, editor only)
 
 ```json
 "empties":     [ { "id": "camp_center", "p": [1600, 48, 1070] } ],
@@ -480,8 +498,9 @@ Recipe, edited in the model lab (one model per line):
 |---|---|
 | `id` | Group name (what scatter rules use). Variants are exported as `<id>_1` .. `<id>_N`. |
 | `variants` | Number of variants; variant k uses `seed + k - 1`, all other params shared. |
-| `generator` | `tree` (trunk, branches, twigs, foliage cards), `rock` (triplanar), `wood` (stump / log), `plant` (cards only: bush, fern, clump). Params, ranges, defaults: `gen/models/schemas.js`. |
+| `generator` | `tree` (trunk, branches, twigs, foliage cards), `rock` (triplanar), `wood` (stump / log), `plant` (cards only: bush, fern, clump), `mushroom`, `roots`, `building` (house / barn / mill: walk-in, doorway at +z), `furniture` (bed, table, chair, bench, stove, chest, cabinet: back = -z), `prop` (straw bale, sack, scarecrow), `fence` (one section along +x). Params, ranges, defaults: `gen/models/schemas.js`. |
 | `impostorFrom` | Meters (distance to the bounding sphere center): closer = the full mesh, farther = the impostor. |
+| `furnish` | Buildings only (world editor Build Geometry, not the model): `[{ "model": "bed", "place": "corner", "count": [1, 2] }, { "model": "table", "place": "center", "count": 1, "chairs": { "model": "chair", "count": [2, 4] } }, ...]`. `place`: `corner` (back against one wall, a side against the other), `wall` (back against a wall), `center` (the room's middle, turned along x or z; `chairs` around it, facing it). Filled in order on the building's free floor, never in the doorway, never overlapping. `count`: a number or [min, max]. |
 
 Exports (model lab "Export selected"):
 - `assets/models/<variant>.mesh`
@@ -504,6 +523,11 @@ Exports (model lab "Export selected"):
     "impostor": { "color": "models/pine_1.impostor.color.png", "normal": "models/pine_1.impostor.normal.png", "views": 9, "width": 576, "height": 64,
                   "sphere": [-0.28, 9.92, 0.17, 12.23] } } ] }
 ```
+Buildings also have `"interior": { "floor": [x0, z0, x1, z1], "y": 0.2, "height": 2.6, "door": { "z": 2.5, "from": -0.6, "to": 0.6 } }`
+(model space: the free floor inside the walls, the floor height, the doorway in the front wall) for furnishing, and the
+windmill `"spin": { "y": 8.1, "z": 0 }`: vertices flagged 4 (`FLAG_SPIN`, the sails) turn in the game around the axis
+along model x through (y, z) (object.wgsl; the model's GPU record holds y, z). Its `bounds` cover the sails' whole sweep.
+
 `sphere` = bounding sphere at scale 1 (center xyz, radius): its center is where the impostor distance is measured from
 (the occlusion test uses the tighter box from `bounds`). `impostor.sphere` = the sphere the
 group's pictures were taken of (the impostor quad's center and size). `bounds` = mesh box.
@@ -516,7 +540,8 @@ Recipe input hashed per variant: generator, params (with its seed), impostorFrom
 8 floats per object: x, y, z, yaw (radians), scale, model index, darkness (0 = daylight, toward 1 = deep in a
 cave: no sun / sky light = 1 - exp(-depth below the terrain / 3 m)), 0. Objects on the surface come from the terrain
 types' `scatter` rules (not within 1 m of a cave opening), objects in caves from terrain-types.json `caveScatter`
-(floor: mushrooms, stones; ceiling: roots).
+(floor: mushrooms, stones; ceiling: roots; not under less than 1.5 m of rock), then the hand-placed models (world.json
+`models`) with their buildings' furniture, then fence sections (terrain types with `fence`).
 
 Placed objects, written by "Build Geometry" (scatter rules; hand-placed objects later).
 ```json

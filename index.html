@@ -76,6 +76,23 @@
       </form>
     </dialog>
 
+    <dialog id="build-dialog" class="dialog build-dialog">
+      <h2>Build Game</h2>
+      <p class="dim">Output: <span id="build-output" class="build-output"></span></p>
+      <div id="build-targets" class="build-targets"></div>
+      <div id="build-progress" class="build-progress" hidden>
+        <div id="build-step" class="build-step"></div>
+        <progress id="build-bar" max="1" value="0"></progress>
+        <ul id="build-done" class="build-done"></ul>
+      </div>
+      <div id="build-result" class="build-result" hidden></div>
+      <div class="dialog-buttons">
+        <button type="button" id="build-open">Open Folder</button>
+        <button type="button" id="build-close">Close</button>
+        <button type="button" id="build-start" class="primary">Build</button>
+      </div>
+    </dialog>
+
     <div id="fatal" class="fatal" hidden></div>
     <script type="module" src="/apps/engine/main.js"></script>
   </body>

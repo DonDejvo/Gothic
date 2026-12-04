@@ -9,7 +9,9 @@
 //   POST /api/project/open  { path }  open a project folder
 //   POST /api/project/new   { parent, name }  create a project folder from the template, then open it
 //   POST /api/save?path=assets/...    write a file of the open project (body = raw bytes)
-//   POST /api/build                   build the game from the project (not implemented yet)
+//   POST /api/build {targets}         start building the open project (<project>/build, server/buildGame.js) in the background
+//   GET  /api/build                   the build's progress / result (the Build Game dialog polls it)
+//   POST /api/reveal {path}           open a folder of the project in the file manager
 // Everything except reading project files is accepted only from this computer: the server is reachable
 // from the phone over Wi-Fi, and nobody on the network should read folders or write files here.
 
@@ -17,6 +19,8 @@ import { createReadStream, existsSync } from 'node:fs';
 import { cp, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
+import { BUILD_TARGETS, buildGame } from './buildGame.js';
+import { spawn } from 'node:child_process';
 
 const LOCAL = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 export const TYPES = {
@@ -46,6 +50,8 @@ export function createApi({ engineRoot }) {
   const template = join(engineRoot, 'templates', 'default');
   /** @type {any} */
   let state = null;
+  /** the running / last build: { running, progress 0..1, step, done[], result, error, targets } */
+  let job = null;
 
   async function getState() {
     if (state) return state;
@@ -152,8 +158,35 @@ export function createApi({ engineRoot }) {
       return { ok: true };
     },
 
-    'POST /api/build': async () => {
-      throw httpError(501, 'Build Game is not implemented yet.');
+    // Build Game runs in the background; the Build Game dialog polls GET /api/build for its progress
+    'POST /api/build': async (req) => {
+      const s = await getState();
+      const info = s.project ? await readProject(s.project) : null;
+      if (!info) throw httpError(409, 'No project is open.');
+      if (!existsSync(join(s.project, 'assets', 'world', 'heightmap.json'))) throw httpError(409, 'The project has no built world yet: press Build Geometry in its World Editor first.');
+      if (job?.running) throw httpError(409, 'A build is already running.');
+      const body = await readJson(req).catch(() => ({}));
+      const j = { running: true, progress: 0, step: 'Starting…', done: [], result: null, error: null, targets: body.targets ?? BUILD_TARGETS };
+      job = j;
+      buildGame({ engineRoot, projectDir: s.project, projectName: info.name ?? 'Game', targets: j.targets, onProgress: (p) => Object.assign(j, p) })
+        .then((r) => (j.result = r))
+        .catch((err) => (j.error = String(err?.message ?? err)))
+        .finally(() => (j.running = false));
+      return { started: true };
+    },
+    'GET /api/build': async () => {
+      const s = await getState();
+      return { job, output: s.project ? join(s.project, 'build') : null };
+    },
+    // show a folder of the open project in the system's file manager (the build output)
+    'POST /api/reveal': async (req) => {
+      const { path } = await readJson(req);
+      const s = await getState();
+      if (!s.project || !resolve(path).startsWith(resolve(s.project))) throw httpError(400, 'not in the open project');
+      await mkdir(path, { recursive: true });
+      const cmd = process.platform === 'win32' ? 'explorer' : process.platform === 'darwin' ? 'open' : 'xdg-open';
+      spawn(cmd, [path], { detached: true, stdio: 'ignore' }).unref();
+      return { ok: true };
     },
   };
 

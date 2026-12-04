@@ -11,10 +11,16 @@ export const store = {
   world: /** @type {any} */ (null),
   types: /** @type {any} */ (null),
   textures: /** @type {any} */ (null),
+  /** exported model variants (assets/models/models.json): id, group, bounds (model space), interior (buildings) */
+  models: /** @type {{ id: string, group?: string, bounds: number[], interior?: any }[]} */ ([]),
+  /** furnishing rules per model group (recipes/models.json "furnish"), for placed buildings */
+  furnish: /** @type {Record<string, any[]>} */ ({}),
+  /** the model picked last for a placed model (the next one placed starts with it) */
+  lastModel: '',
 
   /**
    * What is selected. part = a piece of the object (vertex, height point, cave node).
-   * @type {null | { kind: 'area' | 'line' | 'cave' | 'light' | 'player' | 'empty' | 'collection', id: string, part?: { type: 'vertex' | 'height' | 'node', index: number } }}
+   * @type {null | { kind: 'area' | 'line' | 'cave' | 'light' | 'player' | 'empty' | 'model' | 'collection', id: string, part?: { type: 'vertex' | 'height' | 'node', index: number } }}
    */
   selection: null,
 
@@ -109,7 +115,7 @@ export function setTool(tool) {
   emit('tool');
 }
 
-const LISTS = { area: 'areas', line: 'lines', cave: 'caves', light: 'lights', player: 'players', empty: 'empties', collection: 'collections' };
+const LISTS = { area: 'areas', line: 'lines', cave: 'caves', light: 'lights', player: 'players', empty: 'empties', model: 'models', collection: 'collections' };
 
 /** The list an object kind lives in (world.areas, world.lines, ...). */
 export function listOf(kind) {

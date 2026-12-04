@@ -9,6 +9,7 @@
 // The engine remembers (server-side engine state): the open project, recent projects, the last tool, the
 // graphics settings, each tool's small view state (ctx.uiState) and each tool's window layout.
 
+import { openBuildDialog } from './buildDialog.js';
 import { createDevice, GpuUnsupportedError } from '@engine/gpu/device.js';
 import { setGraphics } from '@engine/game/settings.js';
 import { running } from '@engine/game/running.js';
@@ -265,8 +266,8 @@ async function command(cmd) {
     const r = await openFolderDialog('open', shell.state.project?.path);
     if (r && (await leaveProject())) await switchProject('/api/project/open', { path: r.path });
   } else if (cmd === 'build') {
-    const res = await fetch('/api/build', { method: 'POST' }).then((r) => r.json()).catch(() => null);
-    await showMessage('Build Game', res?.error ?? 'Build Game is not implemented yet.');
+    // unsaved edits are not in the exported assets: they are saved before the build starts
+    await openBuildDialog({ beforeBuild: async () => !anyModified() || (await saveAll()) });
   } else if (cmd === 'settings') {
     await showTool('settings');
   }

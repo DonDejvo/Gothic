@@ -93,6 +93,18 @@ export async function mount(el, context) {
   return {
     save: saveRecipe,
     isModified: () => recipeHash(state.recipe) !== state.savedHash,
+    // another tool's tab: free the texture arrays and the preview's meshes / impostors (GPU); back: load them again
+    hide: () => {
+      preview.release();
+      state.surface?.albedo.destroy();
+      state.surface?.normal.destroy();
+      state.surface = null;
+      state.layerKey = '';
+    },
+    show: async () => {
+      await refreshTextures(true);
+      rebuildPreview();
+    },
   };
 }
 
@@ -222,9 +234,9 @@ async function rebuildPreview(reframe = false) {
   const shown = state.variant < 0 ? variants : [variants[Math.min(state.variant, variants.length - 1)]];
   // the full mesh (exactly what Export writes); every variant has its own impostor (like the export)
   const built = shown.map((v) => {
-    const { mesh, collider } = buildModel(v, layerOf);
+    const { mesh, collider, spin } = buildModel(v, layerOf);
     const sphere = modelIndexEntry(v, '', mesh.bounds).sphere;
-    return { mesh, collider, shading: shadingOf(v, mesh), sphere, impostorSphere: sphere };
+    return { mesh, collider, shading: shadingOf(v, mesh), sphere, impostorSphere: sphere, spin };
   });
   const b = built[0].mesh.bounds;
   const spacing = Math.max(b[3] - b[0], b[5] - b[2]) * 1.15;

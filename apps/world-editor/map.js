@@ -281,6 +281,36 @@ export class MapView {
       ctx.stroke();
     }
 
+    // placed models: their footprint (model bounds, turned by yaw, scaled), a tick on the front side (+z of the model,
+    // where a building's doorway is), the name when zoomed in
+    for (const m of listOf('model')) {
+      const corners = modelFootprint(m);
+      ctx.fillStyle = 'rgba(150, 110, 70, 0.45)';
+      ctx.strokeStyle = '#d8b890';
+      ctx.lineWidth = 1.5 * dpr;
+      ctx.beginPath();
+      corners.forEach(([x, z], i) => {
+        const [sx, sy] = this.toScreen(x, z);
+        if (i === 0) ctx.moveTo(sx, sy);
+        else ctx.lineTo(sx, sy);
+      });
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      const [cx, cy] = this.toScreen(m.p[0], m.p[2]);
+      const [fx, fz] = modelFront(m);
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + fx * 12 * dpr, cy + fz * 12 * dpr);
+      ctx.stroke();
+      this.dot(m.p[0], m.p[2], 3 * dpr, '#d8b890', '#000');
+      if (this.view.scale > 1.5) {
+        ctx.fillStyle = '#e8d8c0';
+        ctx.font = `${11 * dpr}px sans-serif`;
+        ctx.fillText(m.model, cx + 6 * dpr, cy - 6 * dpr);
+      }
+    }
+
     // player start: a circle with an arrow in the facing direction (yaw 0 = north = -z, 90 = east)
     for (const pl of listOf('player')) {
       const [sx, sy] = this.toScreen(pl.p[0], pl.p[2]);
@@ -370,7 +400,7 @@ export class MapView {
           for (const e of edgesOf(kind, o)) this.segment(e.ax, e.az, e.bx, e.bz);
           for (const n of o.nodes) this.ring(n.p[0], n.p[2], Math.max(5 * dpr, n.r * this.view.scale));
         }
-        if (kind === 'light' || kind === 'player' || kind === 'empty') this.ring(o.p[0], o.p[2], 9 * dpr);
+        if (kind === 'light' || kind === 'player' || kind === 'empty' || kind === 'model') this.ring(o.p[0], o.p[2], 9 * dpr);
       }
       for (const k of store.selObjects) {
         if (!isChildPointKey(k)) continue;
@@ -1248,6 +1278,8 @@ export class MapView {
       text: '',
       // players being rotated turn with the rotation (their facing direction)
       startYaw: new Map(listOf('player').filter((pl) => keys.includes(pointKey('player', pl.id, 'pos', 0))).map((pl) => [pl.id, pl.yaw ?? 0])),
+      // placed models too (where their front faces)
+      startModelYaw: new Map(listOf('model').filter((m) => keys.includes(pointKey('model', m.id, 'pos', 0))).map((m) => [m.id, m.yaw ?? 0])),
       followers: heightFollowers(keys),
     };
     beginDrag(); // one undo step for the whole drag
@@ -1332,6 +1364,10 @@ export class MapView {
           for (const [id, yaw0] of t.startYaw) {
             const pl = listOf('player').find((o) => o.id === id);
             if (pl) pl.yaw = Math.round((((yaw0 + (t.angle * 180) / Math.PI) % 360) + 360) % 360);
+          }
+          for (const [id, yaw0] of t.startModelYaw) {
+            const m = listOf('model').find((o) => o.id === id);
+            if (m) m.yaw = Math.round((((yaw0 + (t.angle * 180) / Math.PI) % 360) + 360) % 360);
           }
         }
       },
@@ -1452,6 +1488,16 @@ export class MapView {
       const pl = listOf('player')[0];
       selectWhole('player', pl.id);
       this.onStatus(`Player start placed at y ${pl.p[1]} m. Rotate it (E) or type the yaw to set where it looks; ▶ plays from here.`);
+    } else if (name === 'placeModel') {
+      // a hand-placed model; the last model placed (or a house) is the default, change it in the panel
+      const parent = store.tool.parent;
+      const id = uniqueId('model');
+      const groups = [...new Set(store.models.map((m) => m.group ?? m.id))];
+      const model = store.lastModel || (groups.includes('house') ? 'house' : (groups[0] ?? 'house'));
+      edit(() => listOf('model').push({ id, model, p: [x, this.groundAt(x, z), z], yaw: 0, ...(parent ? { parent } : {}) }));
+      setTool({ name: 'select' });
+      selectWhole('model', id);
+      this.onStatus(`Placed ${model} (${id}). Pick the model and facing in the panel; rotate (E) turns it. Build Geometry puts it in the game.`);
     } else if (name === 'placeEmpty') {
       const parent = store.tool.parent;
       const id = uniqueId('empty');
@@ -1852,4 +1898,33 @@ function setHeight(key, h) {
   const o = listOf(kind).find((x) => x.id === id);
   if (list === 'nodes') o.nodes[index].p[1] = h;
   else o.heights[index][2] = h;
+}
+
+/** The model variant a placed model uses for its footprint (a group: its first variant). */
+function placedVariant(m) {
+  return store.models.find((v) => v.id === m.model) ?? store.models.find((v) => (v.group ?? v.id) === m.model) ?? null;
+}
+
+/**
+ * Placed model: model space -> map (x, z). yaw (degrees, 0 = north) is where the model's front (+z) faces; the
+ * game turns it by yaw + 180 degrees (gen/scatter/placed.js).
+ */
+function placedToWorld(m, lx, lz) {
+  const a = ((m.yaw ?? 0) * Math.PI) / 180 + Math.PI;
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  const k = m.scale ?? 1;
+  return [m.p[0] + (c * lx - s * lz) * k, m.p[2] + (s * lx + c * lz) * k];
+}
+
+/** The 4 corners of a placed model's footprint on the map (a 2 m square when its model is not exported yet). */
+export function modelFootprint(m) {
+  const b = placedVariant(m)?.bounds ?? [-1, 0, -1, 1, 1, 1];
+  return [[b[0], b[2]], [b[3], b[2]], [b[3], b[5]], [b[0], b[5]]].map(([x, z]) => placedToWorld(m, x, z));
+}
+
+/** Unit direction (map x, z) the model's front faces. */
+function modelFront(m) {
+  const a = ((m.yaw ?? 0) * Math.PI) / 180;
+  return [Math.sin(a), -Math.cos(a)];
 }

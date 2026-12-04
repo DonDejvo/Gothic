@@ -21,6 +21,20 @@
     { "id": "mushroom_red", "variants": 2, "generator": "mushroom", "impostorFrom": 60, "params": { "seed": 161, "count": 2, "spread": 0.15, "sizeVariation": 0.4, "capRadius": 0.11, "capHeight": 0.07, "stemHeight": 0.18, "stemRadius": 0.022, "tilt": 10, "capTexture": "mushroom_cap_red" } },
     { "id": "mushroom_big", "variants": 2, "generator": "mushroom", "impostorFrom": 120, "params": { "seed": 171, "count": 1, "capRadius": 0.425, "capHeight": 0.225, "stemHeight": 0.475, "stemRadius": 0.07, "tilt": 8, "capTexture": "mushroom_cap_poison", "capTile": 3 }, "collider": { "type": "none" } },
     { "id": "mushroom_cave", "variants": 2, "generator": "mushroom", "impostorFrom": 60, "params": { "seed": 181, "count": 6, "spread": 0.35, "sizeVariation": 0.5, "capRadius": 0.12, "capHeight": 0.07, "stemHeight": 0.25, "stemRadius": 0.025, "tilt": 12, "capTexture": "mushroom_cap_pale" } },
-    { "id": "roots", "variants": 3, "generator": "roots", "impostorFrom": 60, "params": { "seed": 191, "count": 12, "length": 2.2, "spread": 0.6, "thickness": 0.05, "wobble": 0.25, "forks": 0.4, "barkTexture": "bark_root", "barkTile": 0.8 } }
+    { "id": "roots", "variants": 3, "generator": "roots", "impostorFrom": 60, "params": { "seed": 191, "count": 12, "length": 2.2, "spread": 0.6, "thickness": 0.05, "wobble": 0.25, "forks": 0.4, "barkTexture": "bark_root", "barkTile": 0.8 } },
+    {"id": "house", "variants": 2, "generator": "building", "impostorFrom": 250, "params": {"seed": 801, "kind": "house", "width": 7, "depth": 5, "wallHeight": 2.8, "roofHeight": 2.6, "windows": 2}, "furnish": [{"model": "bed", "place": "corner", "count": [1, 2]}, {"model": "stove", "place": "wall", "count": 1}, {"model": "cabinet", "place": "wall", "count": [0, 1]}, {"model": "chest", "place": "wall", "count": [1, 2]}, {"model": "table", "place": "center", "count": 1, "chairs": {"model": "chair", "count": [2, 4]}}, {"model": "bench", "place": "wall", "count": [0, 1]}, {"model": "sack", "place": "corner", "count": [0, 2]}]},
+    {"id": "barn", "generator": "building", "impostorFrom": 250, "params": {"seed": 811, "kind": "barn", "width": 11, "depth": 7, "wallHeight": 3.6, "roofHeight": 3.6, "doorWidth": 3, "doorHeight": 3, "windows": 0, "wallTexture": "planks_wall"}, "furnish": [{"model": "straw_bale", "place": "wall", "count": [4, 7]}, {"model": "sack", "place": "corner", "count": [2, 4]}, {"model": "straw_bale", "place": "center", "count": [1, 2]}]},
+    {"id": "mill", "generator": "building", "impostorFrom": 300, "params": {"seed": 821, "kind": "mill", "width": 5, "depth": 5, "wallHeight": 7, "roofHeight": 2.5, "windows": 0, "sailLength": 5.5, "wallTexture": "planks_wall"}, "furnish": [{"model": "sack", "place": "wall", "count": [4, 7]}, {"model": "sack", "place": "corner", "count": [2, 4]}]},
+    {"id": "bed", "generator": "furniture", "impostorFrom": 40, "params": {"seed": 831, "kind": "bed"}},
+    {"id": "table", "generator": "furniture", "impostorFrom": 40, "params": {"seed": 832, "kind": "table"}},
+    {"id": "chair", "generator": "furniture", "impostorFrom": 30, "params": {"seed": 833, "kind": "chair"}},
+    {"id": "bench", "generator": "furniture", "impostorFrom": 40, "params": {"seed": 834, "kind": "bench"}},
+    {"id": "stove", "generator": "furniture", "impostorFrom": 40, "params": {"seed": 835, "kind": "stove"}},
+    {"id": "straw_bale", "variants": 2, "generator": "prop", "impostorFrom": 60, "params": {"seed": 841, "kind": "bale"}},
+    {"id": "sack", "variants": 2, "generator": "prop", "impostorFrom": 40, "params": {"seed": 842, "kind": "sack"}},
+    {"id": "scarecrow", "generator": "prop", "impostorFrom": 80, "params": {"seed": 843, "kind": "scarecrow", "clothTexture": "cloth_linen"}},
+    {"id": "fence", "variants": 2, "generator": "fence", "impostorFrom": 80, "params": {"seed": 851, "length": 2.5, "height": 1.1, "rails": 2}},
+    {"id": "chest", "generator": "furniture", "impostorFrom": 40, "params": {"seed": 836, "kind": "chest"}},
+    {"id": "cabinet", "generator": "furniture", "impostorFrom": 40, "params": {"seed": 837, "kind": "cabinet"}}
   ]
 }

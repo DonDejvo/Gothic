@@ -6,7 +6,8 @@
 // P[0] = color.rgb, colorVariation
 // P[1] = count (0..1), size (element length, fraction of the card), spread (0..1 fan width), bend (0..1)
 // P[2] = stemColor.rgb, dryness
-// P[3] = accentColor.rgb (flowers, reed heads), shape (0 needles, 1 leaves, 2 fern, 3 reeds, 4 grass, 5 flowers)
+// P[3] = accentColor.rgb (flowers, reed heads, wheat ears), shape (0 needles, 1 leaves, 2 fern, 3 reeds, 4 grass,
+//        5 flowers, 6 wheat)
 
 var<private> best: f32;
 var<private> alpha: f32;
@@ -167,6 +168,44 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
         let side = select(-1.0, 1.0, s == 0);
         let ldir = rot(tangent, side * 1.15);
         leaf(p, at, ldir, llen, llen * 0.32, tint(P[0].rgb, ju * 2u + u32(s), 12u), 0.5);
+      }
+    }
+  } else if (shape == 6u) {
+    // wheat: thin upright stalks, each with an ear at the top: kernels in two rows + awns (bristles) above it
+    let stalks = 8 + i32(count * 18.0);
+    for (var k = 0; k < stalks; k++) {
+      let ku = u32(k);
+      let x0 = 0.5 + (rnd(ku, 4u, 30u) - 0.5) * spread * 0.8;
+      let height = 0.55 + 0.35 * rnd(ku, 4u, 31u);
+      let lean = (rnd(ku, 4u, 32u) - 0.5) * bend * 0.4;
+      let a = vec2f(x0, 0.99);
+      let b = vec2f(x0 + lean, 0.99 - height);
+      let c = vec2f(x0 + lean * 0.15, 0.99 - height * 0.5);
+      let stalkColor = tint(P[0].rgb, ku, 33u);
+      // the stalk: thin, nearly constant width
+      let d = curveDist(p, a, c, b);
+      put(coverage(0.0045 * (1.0 - 0.3 * d.y), d.x), 0.35 + 0.2 * d.y, stalkColor * (0.8 + 0.3 * d.y));
+      // the ear: around the stalk's tip, kernels alternating left / right
+      let earLen = size * 0.3 * (0.8 + 0.4 * rnd(ku, 4u, 34u));
+      let dir = normalize(b - c);
+      let side = vec2f(-dir.y, dir.x);
+      let start = b - dir * earLen * 0.6;
+      for (var j = 0; j < 9; j++) {
+        let ju = u32(j);
+        let t = f32(j) / 8.0;
+        let at = start + dir * earLen * t;
+        let s = select(-1.0, 1.0, (j & 1) == 0);
+        let kd = side * s * earLen * 0.07 * (1.0 - 0.5 * t);
+        let q = p - (at + kd);
+        let e = length(vec2f(dot(q, dir) / (earLen * 0.09), dot(q, side) / (earLen * 0.05)));
+        put(clamp((1.0 - e) * earLen * 0.05 / px + 0.5, 0.0, 1.0), 0.6 + 0.1 * t, accent * (0.8 + 0.25 * rnd(ku, ju, 35u)) * (0.85 + 0.15 * (1.0 - min(e, 1.0))));
+      }
+      // awns: a few long thin bristles from the ear's top
+      for (var j = 0; j < 4; j++) {
+        let ju = u32(j);
+        let ap = start + dir * earLen * (0.5 + 0.12 * f32(j));
+        let adir = rot(dir, (rnd(ku, ju, 36u) - 0.5) * 0.5);
+        put(coverage(0.0015, segment(p, ap, ap + adir * earLen * 0.9).x), 0.5, accent * 1.1);
       }
     }
   } else {

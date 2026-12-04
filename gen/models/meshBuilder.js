@@ -6,7 +6,8 @@
 //   offset 24  extra     uint8x4     x = texture layer (index into models/textures.json)
 //                                    y = wind weight 0..255 (how far this vertex sways)
 //                                    z = ambient occlusion 0..255 (255 = open sky)
-//                                    w = flags: 1 = alpha-tested card, 2 = triplanar (rocks: uv unused)
+//                                    w = flags: 1 = alpha-tested card, 2 = triplanar (rocks: uv unused),
+//                                        4 = spins (windmill sails: around the model's spin axis)
 //   = 28 bytes per vertex.
 
 import { Semantic } from '../../engine/io/mesh.js';
@@ -14,6 +15,7 @@ import { Semantic } from '../../engine/io/mesh.js';
 export const OBJECT_STRIDE = 28;
 export const FLAG_CARD = 1;
 export const FLAG_TRIPLANAR = 2;
+export const FLAG_SPIN = 4; // turns around the model's spin axis in the game (windmill sails, object.wgsl)
 
 export class MeshBuilder {
   constructor() {

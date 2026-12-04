@@ -96,10 +96,10 @@ export async function exportModels(recipe, lib, ids, manifest, oldIndex, save, b
   for (const model of all) {
     if (!ids.includes(model.id)) continue;
     progress(`Building ${model.id} (${++k}/${ids.length})…`);
-    const { mesh, collider } = buildModel(model, layerOf);
+    const { mesh, collider, interior, spin } = buildModel(model, layerOf);
     const file = `models/${model.id}.mesh`;
     await save(`assets/${file}`, new Uint8Array(encodeMesh(mesh)));
-    const entry = modelIndexEntry(model, file, mesh.bounds, { shading: shadingOf(model, mesh), triangles: mesh.indices.length / 3, collider });
+    const entry = modelIndexEntry(model, file, mesh.bounds, { shading: shadingOf(model, mesh), triangles: mesh.indices.length / 3, collider, ...(interior ? { interior } : {}), ...(spin ? { spin } : {}) });
     entry.impostor = await bakeOwn(model, mesh, entry.sphere);
     const files = [file, entry.impostor.color, entry.impostor.normal, ...[entry.impostor.color, entry.impostor.normal].map((f) => f.replace(/\.png$/, '.ktx2'))];
     entries.set(model.id, entry);

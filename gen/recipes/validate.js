@@ -115,6 +115,8 @@ export function validateTerrainTypes(tt, lib) {
     if (!isNum(t.variationScale) || t.variationScale <= 0) r.err(`${at}: variationScale must be > 0`);
     checkDetail(r, t.detail, at);
     if (t.underground !== undefined && !typeIds.has(t.underground)) r.err(`${at}: underground type "${t.underground}" does not exist`);
+    if (t.fence !== undefined && typeof t.fence?.model !== 'string') r.err(`${at}: fence must be { "model": "<fence model id or group>" }`);
+    if (t.single !== undefined && !(Array.isArray(t.single) && t.single.every((s) => typeof s?.model === 'string'))) r.err(`${at}: single must be [{ "model": "<model id or group>" }]`);
     for (const s of t.scatter ?? []) {
       if (typeof s.model !== 'string') r.err(`${at}: scatter rules need a model id`);
       if (!isNum(s.density) || s.density < 0) r.err(`${at}: scatter "${s.model}": density must be >= 0 (objects per 1000 m²)`);
@@ -173,7 +175,7 @@ export function validateWorld(world, tt) {
   const types = new Set((tt?.types ?? []).map((t) => t.id));
 
   // ids are shared across all objects so references are never ambiguous
-  const all = [...(world.areas ?? []), ...(world.lines ?? []), ...(world.caves ?? []), ...(world.lights ?? []), ...(world.players ?? []), ...(world.empties ?? []), ...(world.collections ?? [])];
+  const all = [...(world.areas ?? []), ...(world.lines ?? []), ...(world.caves ?? []), ...(world.lights ?? []), ...(world.players ?? []), ...(world.empties ?? []), ...(world.models ?? []), ...(world.collections ?? [])];
   checkIds(r, all, 'world');
 
   for (const a of world.areas ?? []) {
@@ -257,6 +259,14 @@ export function validateWorld(world, tt) {
   }
   if ((world.players ?? []).length > 1) r.err('only one player start allowed');
   for (const em of world.empties ?? []) if (!isPoint(em.p, 3)) r.err(`empty "${em.id}": p must be [x, y, z]`);
+  // hand-placed models (houses, barns, mills, props): p = position (y is set from the ground by Build Geometry)
+  for (const m of world.models ?? []) {
+    const at = `model "${m.id}"`;
+    if (!isPoint(m.p, 3)) r.err(`${at}: p must be [x, y, z]`);
+    if (typeof m.model !== 'string' || !m.model) r.err(`${at}: model must name a model (an id or group of models.json)`);
+    if (m.yaw !== undefined && !isNum(m.yaw)) r.err(`${at}: yaw must be a number (degrees)`);
+    if (m.scale !== undefined && !(isNum(m.scale) && m.scale > 0)) r.err(`${at}: scale must be > 0`);
+  }
   for (const pl of world.players ?? []) {
     const at = `player "${pl.id}"`;
     if (!isPoint(pl.p, 3)) r.err(`${at}: p must be [x, y, z]`);

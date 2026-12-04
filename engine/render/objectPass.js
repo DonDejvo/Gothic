@@ -69,7 +69,7 @@ export function buildMeshPool(device, meshes) {
  * @param {Float32Array} f
  * @param {Uint32Array} u
  */
-export function writeModel(f, u, i, { sphere, impostorSphere, impostorFrom, impostorLayer, range, shading }) {
+export function writeModel(f, u, i, { sphere, impostorSphere, impostorFrom, impostorLayer, range, shading, spin }) {
   const o = i * MODEL_FLOATS;
   f.set(sphere, o);
   f.set(impostorSphere ?? sphere, o + 4);
@@ -79,6 +79,8 @@ export function writeModel(f, u, i, { sphere, impostorSphere, impostorFrom, impo
   u[o + 11] = range.triangleCount;
   u[o + 12] = range.clusterCount;
   u[o + 13] = Math.max(0, SHADINGS.indexOf(shading ?? 'opaque'));
+  f[o + 14] = spin?.y ?? 0; // windmill sails' axis (objects.wgsl spinY / spinZ)
+  f[o + 15] = spin?.z ?? 0;
 }
 
 export const SHADINGS = ['opaque', 'cutout', 'triplanar'];
@@ -95,6 +97,7 @@ const LIST_SLOT = 256; // dynamic uniform offsets must be multiples of 256
  * @property {number} impostorFrom  meters; Infinity = never (no impostor)
  * @property {number} [impostorLayer]  layer in the impostor texture arrays (one per model variant)
  * @property {number[]} [impostorSphere]  sphere the impostor pictures were taken of
+ * @property {{ y: number, z: number } | null} [spin]  windmill: the sails' axis (along x through y, z)
  */
 
 export class ObjectPass {

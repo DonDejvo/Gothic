@@ -50,6 +50,17 @@
     { "id": "card_grass_forest", "group": "cards", "use": "object", "generator": "card", "params": { "seed": 609, "shape": "grass", "baseColor": "#2b361b", "count": 0.4, "size": 0.45, "spread": 0.9, "bend": 0.4, "dryness": 0.05 } },
     { "id": "card_flowers", "group": "cards", "use": "object", "generator": "card", "params": { "seed": 610, "shape": "flowers", "baseColor": "#363c1f", "accentColor": "#c8c0e0", "count": 0.5, "size": 0.45, "spread": 0.9, "bend": 0.4 } },
 
-    { "id": "water", "group": "water", "use": "water", "generator": "water", "params": { "seed": 701 } }
+    { "id": "water", "group": "water", "use": "water", "generator": "water", "params": { "seed": 701 } },
+    {"id": "field_soil", "group": "dirt", "generator": "soil", "params": {"seed": 320, "baseColor": "#6a5236", "colorVariation": 0.12, "debris": "furrows", "debrisAmount": 0.7, "moss": 0}, "foliage": [{"card": "card_wheat", "density": 6, "height": [0.9, 1.25]}]},
+    {"id": "card_wheat", "group": "cards", "use": "object", "generator": "card", "params": {"seed": 615, "shape": "wheat", "baseColor": "#a08a48", "accentColor": "#c9a85a", "colorVariation": 0.12, "count": 0.9, "size": 0.5, "spread": 0.9, "bend": 0.3, "dryness": 0.2}},
+    {"id": "planks_wall", "group": "wood", "use": "object", "generator": "planks", "params": {"seed": 701, "baseColor": "#6e5038", "boards": 6, "joints": 1, "grain": 0.6, "knots": 0.4, "weathering": 0.45, "weatherColor": "#7e786c"}},
+    {"id": "planks_floor", "group": "wood", "use": "object", "generator": "planks", "params": {"seed": 702, "baseColor": "#5a4030", "boards": 5, "joints": 2, "grain": 0.5, "knots": 0.3, "weathering": 0.15, "weatherColor": "#6a5a48"}},
+    {"id": "wood_beam", "group": "wood", "use": "object", "generator": "planks", "params": {"seed": 703, "baseColor": "#4a3424", "boards": 1, "joints": 1, "grain": 0.8, "knots": 0.5, "weathering": 0.2, "weatherColor": "#5e564a"}},
+    {"id": "thatch_roof", "group": "straw", "use": "object", "generator": "thatch", "params": {"seed": 711, "baseColor": "#9a8650", "rows": 6, "strands": 110, "age": 0.45, "darkColor": "#4e4838"}},
+    {"id": "straw_bale", "group": "straw", "use": "object", "generator": "thatch", "params": {"seed": 712, "baseColor": "#c2a860", "rows": 3, "strands": 140, "age": 0.1, "darkColor": "#6a5a3a"}},
+    {"id": "cloth_sack", "group": "cloth", "use": "object", "generator": "cloth", "params": {"seed": 721, "baseColor": "#a08a64", "threads": 40, "coarseness": 0.7, "stains": 0.3}},
+    {"id": "cloth_linen", "group": "cloth", "use": "object", "generator": "cloth", "params": {"seed": 722, "baseColor": "#c8bca4", "threads": 96, "coarseness": 0.2, "stains": 0.15}},
+    {"id": "plaster_wall", "group": "wall", "use": "object", "generator": "plaster", "params": {"seed": 731, "baseColor": "#bfae8e", "lumps": 0.5, "cracks": 0.35, "straw": 0.3, "dirt": 0.35}},
+    {"id": "stone_stove", "group": "wall", "use": "object", "generator": "stones", "params": {"seed": 741, "baseColor": "#7a7268", "stoneSize": 0.12, "stoneDensity": 0.85, "gapColor": "#3a3430"}}
   ]
 }

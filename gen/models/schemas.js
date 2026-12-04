@@ -8,9 +8,12 @@ import { buildWood } from './wood.js';
 import { buildPlant } from './plant.js';
 import { buildMushroom } from './mushroom.js';
 import { buildRoots } from './roots.js';
+import { buildBuilding } from './building.js';
+import { buildFence, buildFurniture, buildProp } from './farm.js';
 import { clusterOrder } from './clusters.js';
 import { buildCollider, COLLIDER_TYPES } from './collider.js';
 import { DETAIL_PARAM } from './detail.js';
+import { FLAG_SPIN } from './meshBuilder.js';
 
 const num = (d, min, max, step = 0.01, about) => ({ type: 'number', default: d, min, max, step, about });
 const tex = (d, about) => ({ type: 'texture', default: d, about });
@@ -176,10 +179,85 @@ export function triangleBudget(entry) {
       return 100 * Math.round(p.count);
     case 'roots':
       return 30 * Math.round(p.count);
+    case 'building':
+      return 3000;
+    case 'furniture':
+    case 'prop':
+      return 400;
+    case 'fence':
+      return 300;
     default:
       return 1000;
   }
 }
+
+// farm models (no `detail`: boxes have no curves to refine)
+MODEL_SCHEMAS.building = {
+  version: 3, // 3: lower floor (12 cm) + entrance steps; 2: no rail across the doorway
+  about: 'Walk-in farm buildings: house (plaster + timber frame, windows), barn (planks, wide doorway), windmill (tall, sails turning in the game). Doorway in the front (+z). Furnished in the world by its interior rules.',
+  build: buildBuilding,
+  params: {
+    seed,
+    kind: choice('house', ['house', 'barn', 'mill']),
+    width: num(7, 3, 20, 0.1, 'meters along x (the ridge)'),
+    depth: num(5, 3, 14, 0.1, 'meters along z (door side to back)'),
+    wallHeight: num(2.8, 2.2, 10, 0.1, 'meters'),
+    roofHeight: num(2.6, 0.5, 8, 0.1, 'ridge above the wall tops, meters'),
+    overhang: num(0.6, 0, 2, 0.05, 'roof past the walls, meters'),
+    doorWidth: num(1.2, 0.8, 5, 0.05, 'meters'),
+    doorHeight: num(2.1, 1.8, 4.5, 0.05, 'meters'),
+    windows: num(2, 0, 6, 1, 'house: windows per long side'),
+    sailLength: num(5.5, 2, 9, 0.1, 'mill: meters from the hub to a sail tip'),
+    wallTexture: tex('plaster_wall'),
+    beamTexture: tex('wood_beam'),
+    roofTexture: tex('thatch_roof'),
+    floorTexture: tex('planks_floor'),
+    foundationTexture: tex('stone_stove'),
+    sailTexture: tex('cloth_linen'),
+  },
+};
+MODEL_SCHEMAS.furniture = {
+  version: 2, // 2: table stretchers leg to leg
+  about: 'Furniture: bed, table, chair, bench, stove, chest, cabinet (both closed). Back side = -z (goes against a wall when a house is furnished).',
+  build: buildFurniture,
+  params: {
+    seed,
+    kind: choice('table', ['bed', 'table', 'chair', 'bench', 'stove', 'chest', 'cabinet']),
+    metalTexture: tex('wood_beam', 'chest: bands and lock, cabinet: handles (dark)'),
+    woodTexture: tex('planks_floor'),
+    clothTexture: tex('cloth_linen', 'bed: mattress cover, pillow'),
+    blanketTexture: tex('cloth_sack', 'bed: blanket'),
+    strawTexture: tex('straw_bale', 'bed: straw mattress'),
+    stoneTexture: tex('stone_stove', 'stove'),
+    chimneyHeight: num(2.3, 0, 4, 0.05, 'stove: chimney top, meters (0 = none)'),
+  },
+};
+MODEL_SCHEMAS.prop = {
+  version: 1,
+  about: 'Farm props: straw bale, grain sack, scarecrow.',
+  build: buildProp,
+  params: {
+    seed,
+    kind: choice('bale', ['bale', 'sack', 'scarecrow']),
+    strawTexture: tex('straw_bale'),
+    clothTexture: tex('cloth_sack'),
+    woodTexture: tex('wood_beam', 'scarecrow pole'),
+    headTexture: tex('cloth_sack', 'scarecrow head'),
+  },
+};
+MODEL_SCHEMAS.fence = {
+  version: 2, // 2: rails centered on the posts
+  about: 'One fence section along +x (a post at each end, split-log rails). Build Geometry chains sections around fenced areas.',
+  build: buildFence,
+  params: {
+    seed,
+    length: num(2.5, 1, 5, 0.05, 'meters between the posts'),
+    height: num(1.1, 0.5, 2, 0.05, 'meters'),
+    rails: num(2, 1, 4, 1),
+    postRadius: num(0.07, 0.03, 0.2, 0.005, 'meters'),
+    woodTexture: tex('wood_beam'),
+  },
+};
 
 /** "tree@1": stored in the manifest so a generator change marks its models stale. */
 export function modelGeneratorTag(name) {
@@ -252,5 +330,19 @@ export function buildModel(entry, layerOf) {
   const p = resolveModelParams(entry.generator, entry.params);
   const builder = schema.build(p, layerOf);
   const mesh = clusterOrder(builder.build()); // triangles sorted into compact clusters of 64 (gen/models/clusters.js)
-  return { mesh, collider: buildCollider(entry, builder, mesh) };
+  if (builder.spin) {
+    // turning sails: the box (culling, BVH) must hold the whole circle they sweep, not just their pose at rest
+    let r = 0;
+    for (let v = 0; v < builder.vertexCount; v++) {
+      if (!(builder.extras[v * 4 + 3] & FLAG_SPIN)) continue;
+      r = Math.max(r, Math.hypot(builder.positions[v * 3 + 1] - builder.spin.y, builder.positions[v * 3 + 2] - builder.spin.z));
+    }
+    const bb = mesh.bounds;
+    bb[1] = Math.min(bb[1], builder.spin.y - r);
+    bb[4] = Math.max(bb[4], builder.spin.y + r);
+    bb[2] = Math.min(bb[2], builder.spin.z - r);
+    bb[5] = Math.max(bb[5], builder.spin.z + r);
+  }
+  // buildings: their free floor + doorway (furnishing) and the windmill's spin axis (exported with the model)
+  return { mesh, collider: buildCollider(entry, builder, mesh), interior: builder.interior ?? null, spin: builder.spin ?? null };
 }

@@ -2,7 +2,7 @@
 
 // The one lighting function every surface uses (terrain, caves, later objects).
 //
-//   color = albedo * (sun + sky + baked local light + dynamic lights + ambient)
+//   color = albedo * (sun + sky + bounce + baked local light + dynamic lights + ambient)
 //
 // daylight: 1 outdoors, falling toward 0 underground (how much sun/sky reaches this point).
 // baked:    local light from static lights, computed in the world editor (light map / vertices).
@@ -21,6 +21,12 @@ const MAX_LIGHTS = 8u;
 // Light that is always there, even deep underground (light bounced around from everywhere, which we
 // don't simulate yet). Without it unlit caves are pitch black.
 const AMBIENT = vec3f(0.07, 0.065, 0.06);
+
+// By day, sunlight bounced off the lit ground, rocks and trees around also reaches places in shadow (behind a hill,
+// under a cliff, the side facing away from the sun): without it they were far too dark. A share of the sun's color,
+// full in shadow / facing away, less where the sun shines straight on. Outdoors only (x daylight: none deep in caves)
+// and only by day (it fades out with the dusk: gone once the stars are out).
+const BOUNCE = 0.15;
 
 struct Lights {
   count: u32,
@@ -89,6 +95,8 @@ fn shade(albedo: vec3f, n: vec3f, ao: f32, world: vec3f, daylight: f32, baked: v
   let open = skyAt(world);
   let sun = frame.sunColor.rgb * max(dot(n, frame.sunDir.xyz), 0.0) * daylight * open.sun;
   let sky = mix(frame.skyHorizon.rgb, frame.skyZenith.rgb, 0.5 + 0.5 * n.y) * 0.5 * daylight * ao * (0.35 + 0.65 * open.sky);
+  let lit = open.sun * max(dot(n, frame.sunDir.xyz), 0.0);
+  let bounce = frame.sunColor.rgb * BOUNCE * (1.0 - 0.6 * lit) * (1.0 - frame.fog.w) * daylight * ao;
   var local = baked * ao * flicker(world);
   for (var i = 0u; i < min(lights.count, MAX_LIGHTS); i++) {
     let l = lights.items[i];
@@ -99,7 +107,7 @@ fn shade(albedo: vec3f, n: vec3f, ao: f32, world: vec3f, daylight: f32, baked: v
       local += l.colorIntensity.rgb * l.colorIntensity.w * ndl * lightFalloff(d, l.posRange.w);
     }
   }
-  return albedo * (sun + sky + local + AMBIENT * ao);
+  return albedo * (sun + sky + bounce + local + AMBIENT * ao);
 }
 
 // Baked light is stored in 8-bit textures/vertices as sqrt(value / 4): more precision in the dark,

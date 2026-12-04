@@ -8,6 +8,7 @@ const PEBBLES = 3;
 const CRACKS = 4;
 const RUTS = 5;
 const PUDDLES = 6;
+const FURROWS = 7;
 
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) gid: vec3u) {
@@ -107,6 +108,23 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     let rut = exp(-a * a) + exp(-b * b);
     h -= rut * 0.25 * amount;
     col *= 1.0 - rut * 0.25 * amount;
+  } else if (debris == FURROWS) {
+    // plowed field: ridges along v (8 per texture: they tile), clods on the ridges, straw stubble in the furrows
+    let x = uv.x * 8.0 + fbm(uv, 3, 3, 80u) * 0.15;
+    let ridge = 0.5 + 0.5 * cos(x * 6.2831853); // 1 on top of a ridge, 0 in a furrow
+    h += (ridge - 0.5) * 0.4 * amount;
+    col *= 1.0 - (1.0 - ridge) * 0.3 * amount;
+    let clod = worley(uv, 48, 0.9, 81u);
+    let lump = (1.0 - smoothstep(0.15, 0.45, clod.f1)) * ridge;
+    h += lump * 0.06;
+    col *= 1.0 + lump * 0.1;
+    // stubble: short pale stalk stumps in the furrows
+    let s = worley(uv, 64, 0.7, 82u);
+    if (rnd(s.id.x, s.id.y, 83u) < amount * (1.0 - ridge) && s.f1 < 0.12) {
+      col = vec3f(0.62, 0.52, 0.3) * (0.8 + 0.3 * rnd(s.id.x, s.id.y, 84u));
+      h += 0.12;
+      rough = 0.8;
+    }
   } else if (debris == PUDDLES) {
     // amount 0.5 -> roughly a fifth of the area is water
     let m = smoothstep(0.66 - amount * 0.16, 0.69 - amount * 0.16, n01(fbm(uv, 4, 5, 60u)));

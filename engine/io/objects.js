@@ -47,6 +47,7 @@ export async function loadObjects(device, { skipMips = 0, impostorSkipMips = 0 }
         impostorSphere: m.impostor?.sphere ?? m.sphere,
         impostor: m.impostor,
         collider: m.collider ?? null, // engine/physics/world.js
+        spin: m.spin ?? null, // windmill sails' axis (objectPass.js writeModel)
       };
     }),
   );

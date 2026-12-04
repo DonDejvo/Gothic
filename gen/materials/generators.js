@@ -1,6 +1,6 @@
 // Runs texture generators on the GPU.
 //
-//   generator shader (grass/soil/stones/rock/bark/card/rings/water) -> surface buffer (albedo + height) + roughness
+//   generator shader (grass/soil/stones/rock/bark/card/rings/water/cap/planks/thatch/cloth/plaster) -> surface buffer (albedo + height) + roughness
 //                                          (+ coverage buffer for cards)
 //   finish shader                             -> texture A (albedo, height; cards: alpha) + texture B (normal, roughness, AO)
 //
@@ -17,6 +17,10 @@ import card from './shaders/card.wgsl?raw';
 import rings from './shaders/rings.wgsl?raw';
 import water from './shaders/water.wgsl?raw';
 import cap from './shaders/cap.wgsl?raw';
+import planks from './shaders/planks.wgsl?raw';
+import thatch from './shaders/thatch.wgsl?raw';
+import cloth from './shaders/cloth.wgsl?raw';
+import plaster from './shaders/plaster.wgsl?raw';
 import { ALPHA_GENERATORS, BARK_STYLES, CARD_SHAPES, DEBRIS, hexToRgb, resolveParams } from './schemas.js';
 
 /** Shader + how its parameters go into the P[0..3] uniform slots (must match the shader comments). */
@@ -52,6 +56,22 @@ const GENERATORS = {
   water: {
     source: water,
     pack: (p) => [...hexToRgb(p.foamColor), p.ripples, p.choppiness, p.bubbles, p.colorVariation, 0],
+  },
+  planks: {
+    source: planks,
+    pack: (p) => [...hexToRgb(p.baseColor), p.colorVariation, p.boards, p.grain, p.knots, p.weathering, ...hexToRgb(p.gapColor), p.joints, ...hexToRgb(p.weatherColor), 0],
+  },
+  thatch: {
+    source: thatch,
+    pack: (p) => [...hexToRgb(p.baseColor), p.colorVariation, p.rows, p.strands, p.age, 0, ...hexToRgb(p.darkColor), 0],
+  },
+  cloth: {
+    source: cloth,
+    pack: (p) => [...hexToRgb(p.baseColor), p.colorVariation, p.threads, p.coarseness, p.stains, 0, ...hexToRgb(p.stainColor), 0],
+  },
+  plaster: {
+    source: plaster,
+    pack: (p) => [...hexToRgb(p.baseColor), p.colorVariation, p.lumps, p.cracks, p.straw, p.dirt, ...hexToRgb(p.dirtColor), 0, ...hexToRgb(p.strawColor), 0],
   },
   rings: {
     source: rings,

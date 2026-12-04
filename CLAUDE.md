@@ -18,8 +18,8 @@ Don't propose redundant work (e.g. the same test done on both CPU and GPU).
   (starter libraries + one-area world; the tests validate these recipes).
 - Node backend (`server/api.js`): one open project; serves its `/assets/...` `/recipes/...`, `POST /api/save`,
   `/api/state` (engine state in git-ignored `.engine/state.json`: open project, recent list, last tool, graphics
-  settings, per-tool view state), `/api/fs` (folder browser), `/api/project/open|new`, `/api/build` (501: Build
-  Game not implemented yet). Used by Vite in dev (`server/vitePlugin.js`) and by `server/main.js` (`npm start`,
+  settings, per-tool view state), `/api/fs` (folder browser), `/api/project/open|new`, `/api/build` (Build Game:
+  `server/buildGame.js`, see Commands). Used by Vite in dev (`server/vitePlugin.js`) and by `server/main.js` (`npm start`,
   serves `dist/`). Everything but reading project files / state: localhost only.
 - Engine UI = ONE page (`index.html` + `apps/engine/`), neutral dark theme (`ui/tool.css` variables): File menu
   (New Project, Open Project, Open Recent, Save, Build Game), Window menu (show / hide the shown tool's
@@ -54,7 +54,8 @@ Don't propose redundant work (e.g. the same test done on both CPU and GPU).
 
 ## Tooling
 - Vite as dev server + bundler. Dev dependencies: `vite`, `vitest`. Runtime dependency: `@dimforge/rapier3d-compat` (physics, user decision),
-  `ktx2-encoder` 0.6.0 (tools only: Basis Universal encoder, user decision). Copied in: the official Basis Universal
+  `ktx2-encoder` 0.6.0 (tools only: Basis Universal encoder, user decision), `@electron/get` 5.1.0 (Build Game only:
+  downloads the prebuilt Electron 45.4.1 per platform, user decision: desktop apps with Electron). Copied in: the official Basis Universal
   transcoder (`engine/vendor/basis/`, from three 0.180.0, Apache-2.0) for the game.
   - `npm run dev` runs `vite --host`, so a phone on the same Wi-Fi opens `http://<pc-ip>:5173`.
     (WebGPU needs a secure context: localhost is fine; for the phone use Vite's HTTPS
@@ -380,7 +381,7 @@ tests/                     Vitest: quadtree, frustum, BVH, RNG, io round-trips
    preview: Grid button.
    Hi-Z fix (also objects): pixel -> texel via the texel's pixel size (uv x level size missed the last texel).
 7. DONE: lighting. One shading function `engine/shaders/common/lighting.wgsl` (shade(): sun + sky
-   [scaled by "daylight"] + baked local light + dynamic lights + constant ambient, no shadows) used by terrain and caves.
+   [scaled by "daylight"] + daytime bounce light (user request: terrain shadows too dark; sun color x 0.15, full in shadow, outdoors only, gone at night) + baked local light + dynamic lights + constant ambient, no shadows) used by terrain and caves.
    Caves use normal maps (top projection for region textures, triplanar for the slope texture).
    Models: uv-mapped surfaces (bark, cut wood, cards) normal-mapped per pixel without mesh tangents (object.wgsl
    `bumpUv`: surface directions of u and v from screen-space derivatives), rocks triplanar, both at strength 1.6.
@@ -430,7 +431,17 @@ tests/                     Vitest: quadtree, frustum, BVH, RNG, io round-trips
    (see docs/models.md). DONE: mesh draw calls independent of the model count: one shared vertex + index buffer,
    clusters of 64 triangles (model lab sorts triangles along a Z-order curve, `gen/models/clusters.js`), 3 mesh
    draws + 1 impostor draw (was ~45 + 1). Later: per-cluster culling (frustum + facing) in the cull pass.
-   NEXT: hand-placed objects. Later: object shadows (shadow maps), third-person player.
+   DONE farm (user decisions: wheat = runtime foliage on a field texture; walk-in buildings with open doorways;
+   fence gaps where paths cross; windmill sails turn): texture generators `planks`, `thatch`, `cloth`, `plaster`,
+   card shape `wheat`, soil debris `furrows`; model generators `building` (house / barn / mill, `gen/models/building.js`),
+   `furniture`, `prop`, `fence` (`gen/models/farm.js`, boxes from `gen/models/shapes.js`). Hand-placed models: world
+   editor kind `model` (world.json `models`, footprint on the map, yaw = front direction). Build Geometry
+   (`gen/scatter/placed.js`): placed models on the highest ground under them, furniture by the building group's
+   `furnish` rules (corner / wall / center + chairs, doorway kept free), fence sections along areas whose terrain type
+   has `fence`, scatter + grass kept out of buildings (splat painted `path_dirt`). Terrain types `field` (field_soil +
+   wheat foliage, bales, ONE scarecrow per field: terrain type `single`) and `pasture` (meadow, no trees, fenced). Sails: vertex flag 4 + model spinY/Z.
+   Tests: tests/placed.test.js.
+   Later: object shadows (shadow maps), third-person player.
 10. DONE: ground foliage (card colors matched to their ground textures' average color, user request; user decisions: grows by ground TEXTURE, alpha cards, grass + ferns + flowers; then: generate only in view, radius 150 m (debug slider), thinner with distance).
    Rules per terrain texture in textures.json (`foliage`, edited in the texture lab), copied into world/layers.json
    by Build Geometry. Game: `engine/render/foliagePass.js`: nothing stored; every frame a compute pass
@@ -484,7 +495,7 @@ tests/                     Vitest: quadtree, frustum, BVH, RNG, io round-trips
    remembered state, graphics vs game settings, debug/profiling tool). The world editor's ▶ Play runs the full game
    (`engine/game/game.js` + `loadWorld.js`: walk/fly, physics) on the EXPORTED files; the loaded game is kept while
    assets/manifest.json is unchanged. Render distances: quadtree `select(..., maxDistance)`, cull shader `maxDistance`,
-   fog closes in over the last 30% of the terrain distance (`frame.debug.w`). Build Game: menu item only.
+   fog closes in over the last 30% of the terrain distance (`frame.debug.w`). Build Game: DONE (see Commands).
 
 ## Commands
 - `npm run dev`: dev server (HTTPS, self-signed) on port 5173; engine at `/`, standalone game at `/apps/game/`.
@@ -492,5 +503,25 @@ tests/                     Vitest: quadtree, frustum, BVH, RNG, io round-trips
   settings (shared form `engine/game/graphicsForm.js`, remembered on the device in localStorage, defaults the first
   time) + ▶ Start, then the game with Game Settings / Debug as in the engine.
 - `npm run build` + `npm start`: the built engine at http://localhost:5173 (plain HTTP, localhost only).
+- File > Build Game: a dialog (`apps/engine/buildDialog.js`, user request): pick platforms (Windows / Linux / macOS /
+  phones + browsers; last choice remembered), Build runs in the background (POST /api/build {targets}, the dialog polls
+  GET /api/build: weighted step progress incl. Electron downloads), result + Open Folder (POST /api/reveal). Only the
+  chosen platforms' old results are replaced. Android (user request: native app, offline): `server/buildAndroid.js` uses
+  Android Studio's SDK (aapt2, d8, zipalign, apksigner, android.jar) + a JDK, no Gradle: one Java activity = full-screen
+  WebView on https://appassets.androidplatform.net/ answered from the APK's assets/game (game.pack stored
+  uncompressed); no WebGPU adapter in that WebView -> the app serves the files on localhost:8087 itself and opens Chrome
+  (+ its own Play screen to go back). Debug-signed (~/.android/debug.keystore). Tested on the Android 11 emulator
+  (GAME_ANDROID_MIN_SDK=30 only for that): page from assets, fallback to Chrome, server OK; no GPU there. (`server/buildGame.js` + `buildApps.js` + `archive.js`): `<project>/build/` = `web/` (installable web app
+  for phones: manifest + procedural icons, host on HTTPS + Add to Home Screen; user decision) + desktop apps with Electron
+  (user decision): `windows/<Name>/<Name>.exe`, `linux/<name>-linux-x64.tar.gz`, `macos/<name>-macos-{arm64,x64}.zip`
+  (unsigned). Electron's prebuilt zips get resources/app (main.js: app:// scheme serving the web build); archives
+  written in Node (zip entries copied raw: Mac links / modes kept). `GAME_SELFTEST=1 <app>` loads the page hidden and
+  prints WebGPU / pack status. The web part: the game page (apps/game bundled by Vite, relative paths) + `game.pack`
+  (user decision: ALL assets in one file, `engine/io/pack.js`: table of contents + bytes; PNGs with a .ktx2 twin left
+  out; the page downloads it while the settings are shown, with progress, then answers fetch('/assets/...') from it,
+  released after loading; no pack = files one by one as in dev) + launchers: "Play (Windows).bat" (a PowerShell static server on localhost:8080, nothing to install),
+  play.sh (python3), README.txt. Any static server serving the folder root works (the game fetches /assets/...).
+- Tools free their big GPU data when another tool's tab is shown (hide/show): the texture lab keeps only the shown
+  texture on the GPU, the model lab drops its texture arrays + preview meshes (user bug: +100 MB in the game).
 - `npm test`: runs Vitest through `scripts/vitest.js` (fixes a Windows drive-letter casing bug:
   plain `vitest` fails with "Cannot read properties of undefined (reading 'config')").
