@@ -1,2 +1,6 @@
 node_modules/
 dist/
+# engine state: open project, recent projects, last tool, graphics settings (per computer)
+.engine/
+# projects are not part of the engine; projects/ is a convenient place for local ones
+projects/

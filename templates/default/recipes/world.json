@@ -1,0 +1,21 @@
+{
+  "format": "gothic-world",
+  "version": 1,
+  "size": 2048,
+  "seed": 1,
+  "areas": [
+    {
+      "id": "ground",
+      "type": "grass",
+      "edge": 40,
+      "polygon": [[0, 0, 1], [2048, 0, 1], [2048, 2048, 1], [0, 2048, 1]],
+      "heights": [[512, 512, 60], [1536, 512, 80], [1024, 1024, 50], [512, 1536, 70], [1536, 1536, 90]]
+    }
+  ],
+  "lines": [],
+  "caves": [],
+  "lights": [],
+  "empties": [],
+  "players": [{ "id": "player_1", "p": [1024, 50, 1100], "yaw": 0 }],
+  "collections": []
+}

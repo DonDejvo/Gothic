@@ -11,10 +11,9 @@
     "paths": {
       "@engine/*": ["engine/*"],
       "@gen/*": ["gen/*"],
-      "@ui/*": ["ui/*"],
-      "@content/*": ["content/*"]
+      "@ui/*": ["ui/*"]
     }
   },
-  "include": ["engine", "gen", "ui", "apps", "tools", "scripts", "tests"],
+  "include": ["engine", "gen", "ui", "apps", "server", "scripts", "tests"],
   "exclude": ["node_modules", "dist"]
 }

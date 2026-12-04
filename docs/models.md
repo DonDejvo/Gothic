@@ -57,7 +57,7 @@ The switch distance is `impostorFrom` per model (trees 120 m).
 - DONE milestone 1: culling (below).
 - DONE phase 1: texture generators `bark`, `card`, `rings`; object textures (`use: "object"`) kept out of the terrain arrays.
 - DONE phase 2: model lab (`apps/model-lab/`) + generators `gen/models/` (tree, rock, wood, plant), recipe with
-  Gothic-style presets (`content/recipes/models.json`), export of LOD 0/1 + index + object texture list,
+  Gothic-style presets (the project's `recipes/models.json`), export of LOD 0/1 + index + object texture list,
   "Generate textures" (same code as the texture lab: `gen/materials/export.js`). Tests: `tests/models.test.js`.
 - DONE phase 3: game draws textured objects (object.wgsl: opaque / cutout / triplanar, wind, normal-mapped rocks).
 - DONE: low-poly level removed (only full mesh + impostor); trunk holes fixed (the cutout shader cut every
@@ -81,7 +81,7 @@ The switch distance is `impostorFrom` per model (trees 120 m).
 
 Placeholder models (`gen/models/placeholder.js`, temporary): simple meshes with vertex colors, 3 LODs each
 (LOD 2 = crossed quads standing in for the impostor): `pine`, `broadleaf`, `boulder`.
-Listed in `content/recipes/models.json`; `npm run make:placeholder-models` writes `assets/models/`.
+Listed in the project's `recipes/models.json`; `npm run make:placeholder-models` writes `assets/models/`.
 
 Per frame:
 1. CPU: BVH walk with the frustum -> candidate list (BVH-ordered objects, so a node fully inside the

@@ -23,7 +23,7 @@ export class WaterPass {
     this.layout = device.createBindGroupLayout({
       label: 'water',
       entries: [
-        { binding: 0, visibility: F, texture: { sampleType: 'unfilterable-float' } }, // heightmap
+        { binding: 0, visibility: F, texture: { sampleType: 'uint' } }, // heightmap (r16uint steps)
         { binding: 1, visibility: F, texture: { sampleType: 'float', viewDimension: '2d-array' } },
         { binding: 2, visibility: F, texture: { sampleType: 'float', viewDimension: '2d-array' } },
         { binding: 3, visibility: F, sampler: { type: 'filtering' } },
@@ -141,7 +141,7 @@ export class WaterPass {
     const padded = new Uint8Array(indexBytes);
     padded.set(new Uint8Array(mesh.indices.buffer, mesh.indices.byteOffset, mesh.indices.byteLength));
     device.queue.writeBuffer(index, 0, padded);
-    this.mesh = { vertex, index, indexFormat: /** @type {GPUIndexFormat} */ (mesh.indices instanceof Uint16Array ? 'uint16' : 'uint32'), count: mesh.indices.length, bounds: mesh.bounds };
+    this.mesh = { vertex, index, indexFormat: /** @type {GPUIndexFormat} */ (mesh.indices instanceof Uint16Array ? 'uint16' : 'uint32'), count: mesh.indices.length, vertices: mesh.vertexCount, bounds: mesh.bounds };
   }
 
   /**

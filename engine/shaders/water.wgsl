@@ -18,7 +18,7 @@
 // texture lab (generator "water"), moving with the flow. Rough = stronger bending: rivers by speed,
 // waterfalls a lot, lakes by their `waves` setting. Waves are lighting only, the surface stays flat.
 
-@group(1) @binding(0) var heights: texture_2d<f32>;        // terrain heightmap, r32float, 1 texel per meter
+@group(1) @binding(0) var heights: texture_2d<u32>;        // terrain heightmap, r16uint steps, 1 texel per meter
 @group(1) @binding(1) var detailA: texture_2d_array<f32>;  // rgb = foam color (sRGB)
 @group(1) @binding(2) var detailB: texture_2d_array<f32>;  // xy = ripple normal, z = foam pattern 0..1
 @group(1) @binding(3) var samp: sampler;
@@ -60,10 +60,10 @@ fn groundAt(xz: vec2f) -> f32 {
   let p = clamp(xz, vec2f(0.0), dims - 1.001);
   let i = vec2u(floor(p));
   let f = p - floor(p);
-  let a = textureLoad(heights, i, 0).r;
-  let b = textureLoad(heights, i + vec2u(1u, 0u), 0).r;
-  let c = textureLoad(heights, i + vec2u(0u, 1u), 0).r;
-  let d = textureLoad(heights, i + vec2u(1u, 1u), 0).r;
+  let a = heightValue(textureLoad(heights, i, 0).r);
+  let b = heightValue(textureLoad(heights, i + vec2u(1u, 0u), 0).r);
+  let c = heightValue(textureLoad(heights, i + vec2u(0u, 1u), 0).r);
+  let d = heightValue(textureLoad(heights, i + vec2u(1u, 1u), 0).r);
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 

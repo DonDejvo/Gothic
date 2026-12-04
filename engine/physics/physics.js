@@ -1,15 +1,19 @@
-// Collisions with the Rapier physics library (@dimforge/rapier3d-compat, WASM): the static world (terrain, caves,
+// Collisions with the Rapier physics library (@dimforge/rapier3d-compat, WASM): the static world (terrain,
 // object colliders) as Rapier colliders, and the player as Rapier's kinematic character controller (walking on
 // slopes, sliding along walls, stepping onto small ledges, sticking to the ground downhill: all done by Rapier).
 //
-// Terrain: 64 m chunks. A chunk is a Rapier heightfield; a chunk that contains part of a cave entrance hole is a
-// triangle mesh instead, with the hole's cells left out (Rapier heightfields can't have holes), so you can walk
-// into the cave. Caves: their meshes as triangle meshes. Objects: each placed object's collider shapes from
+// Terrain: 64 m chunks, each a Rapier heightfield. A chunk with part of a cave opening is a triangle mesh instead
+// (Rapier heightfields can't have holes): the terrain's triangles cut along the opening's edge (the hole mask of
+// world/caves.json), the cave mesh (a separate collider) continues from there. Objects: each placed object's collider shapes from
 // models/models.json (capsules, convex hulls, triangle meshes), moved / turned / scaled into the world.
 
 import RAPIER from '@dimforge/rapier3d-compat';
 
 const CHUNK = 64;
+const HOLE_TILE = 32;
+// keep the terrain where the hole mask is above this (meters): a few cm into the opening, so no gap is left
+// between the terrain's cut edge (straight across each 1 m cell) and the cave mesh (which reaches 60 cm out)
+const HOLE_KEEP = -0.05;
 const GRAVITY = 22;
 
 /** Load the physics engine (WASM) once. */
@@ -26,18 +30,39 @@ export class Physics {
 
   /**
    * @param {{ width: number, height: number, data: Float32Array }} heightmap  1 m samples, row by row (z)
-   * @param {{ x0: number, z0: number, w: number, h: number, data: Uint8Array }[]} holes  1 m texels, 255 = hole
+   * @param {{ tiles: number[][], data: Uint8Array, samples: number } | null} [holes]  cave openings (world/caves.json)
    */
-  addTerrain(heightmap, holes = []) {
+  addTerrain(heightmap, holes = null) {
     const W = heightmap.width;
     const at = (i, j) => heightmap.data[Math.min(heightmap.height - 1, j) * W + Math.min(W - 1, i)];
-    const isHole = (i, j) => holes.some((h) => i >= h.x0 && j >= h.z0 && i < h.x0 + h.w && j < h.z0 + h.h && h.data[(j - h.z0) * h.w + (i - h.x0)] > 127);
     const cells = W - 1;
+    // hole mask at terrain vertex (i, j) in meters (> 0 = terrain); vertices fall exactly on mask samples
+    const tiles = new Map((holes?.tiles ?? []).map(([i, j], k) => [`${i},${j}`, k]));
+    const S = holes?.samples ?? 129;
+    const per = (S - 1) / HOLE_TILE; // samples per meter
+    const maskAt = (i, j) => {
+      let best = Infinity;
+      // a vertex on a tile border belongs to up to 4 tiles (the shared border samples are equal)
+      for (const ti of [Math.floor(i / HOLE_TILE), Math.floor((i - 1) / HOLE_TILE)]) {
+        for (const tj of [Math.floor(j / HOLE_TILE), Math.floor((j - 1) / HOLE_TILE)]) {
+          const k = tiles.get(`${ti},${tj}`);
+          if (k === undefined) continue;
+          const a = (i - ti * HOLE_TILE) * per;
+          const b = (j - tj * HOLE_TILE) * per;
+          if (a < 0 || b < 0 || a >= S || b >= S) continue;
+          best = Math.min(best, (holes.data[k * S * S + b * S + a] / 255) * 2 - 1);
+        }
+      }
+      return best === Infinity ? 1 : best;
+    };
     for (let cz = 0; cz < cells; cz += CHUNK) {
       for (let cx = 0; cx < cells; cx += CHUNK) {
         const nx = Math.min(CHUNK, cells - cx);
         const nz = Math.min(CHUNK, cells - cz);
-        const holed = holes.some((h) => h.x0 <= cx + nx && h.x0 + h.w > cx && h.z0 <= cz + nz && h.z0 + h.h > cz); // (<=: a hole point on the far edge opens the cells touching it)
+        let holed = false;
+        for (let tj = Math.floor(cz / HOLE_TILE); tj <= Math.floor((cz + nz) / HOLE_TILE) && !holed; tj++) {
+          for (let ti = Math.floor(cx / HOLE_TILE); ti <= Math.floor((cx + nx) / HOLE_TILE); ti++) if (tiles.has(`${ti},${tj}`)) holed = true;
+        }
         if (!holed) {
           // heightfield: heights column by column (x step major, z step minor), centered on its translation
           const hf = new Float32Array((nx + 1) * (nz + 1));
@@ -45,35 +70,29 @@ export class Physics {
           const desc = RAPIER.ColliderDesc.heightfield(nz, nx, hf, { x: nx, y: 1, z: nz }).setTranslation(cx + nx / 2, 0, cz + nz / 2);
           this.world.createCollider(desc);
         } else {
-          // triangle mesh without the hole cells
-          const verts = new Float32Array((nx + 1) * (nz + 1) * 3);
-          for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) verts.set([cx + i, at(cx + i, cz + j), cz + j], (j * (nx + 1) + i) * 3);
-          const idx = [];
-          for (let j = 0; j < nz; j++) {
-            for (let i = 0; i < nx; i++) {
-              // like the renderer: a cell touching a hole point at any corner is open
-              if (isHole(cx + i, cz + j) || isHole(cx + i + 1, cz + j) || isHole(cx + i, cz + j + 1) || isHole(cx + i + 1, cz + j + 1)) continue;
-              const a = j * (nx + 1) + i;
-              const b = a + 1;
-              const c = a + nx + 1;
-              const d = c + 1;
-              idx.push(a, c, d, a, d, b);
-            }
-          }
-          if (idx.length) this.world.createCollider(RAPIER.ColliderDesc.trimesh(verts, Uint32Array.from(idx)));
+          const mesh = cutTerrain(cx, cz, nx, nz, at, maskAt);
+          if (mesh.indices.length) this.world.createCollider(RAPIER.ColliderDesc.trimesh(mesh.vertices, mesh.indices));
         }
         this.colliders++;
       }
     }
   }
 
-  /** A static triangle mesh (cave), world space. @param {import('../io/mesh.js').MeshData} mesh */
+  /** A static triangle mesh, world space. @param {import('../io/mesh.js').MeshData} mesh */
   addMesh(mesh) {
     const f = new Float32Array(mesh.vertexData.buffer, mesh.vertexData.byteOffset, (mesh.vertexCount * mesh.vertexStride) / 4);
     const fpv = mesh.vertexStride / 4;
     const verts = new Float32Array(mesh.vertexCount * 3);
     for (let v = 0; v < mesh.vertexCount; v++) verts.set([f[v * fpv], f[v * fpv + 1], f[v * fpv + 2]], v * 3);
-    this.world.createCollider(RAPIER.ColliderDesc.trimesh(verts, Uint32Array.from(mesh.indices)));
+    // without the empty triangles that fill up the caves' 64-triangle clusters
+    const idx = [];
+    for (let t = 0; t < mesh.indices.length; t += 3) {
+      const a = mesh.indices[t];
+      const b = mesh.indices[t + 1];
+      const c = mesh.indices[t + 2];
+      if (a !== b && b !== c && a !== c) idx.push(a, b, c);
+    }
+    this.world.createCollider(RAPIER.ColliderDesc.trimesh(verts, Uint32Array.from(idx)));
     this.colliders++;
   }
 
@@ -134,6 +153,11 @@ export class Physics {
     this.world.step();
   }
 
+  /** Free the Rapier world (WASM memory). */
+  destroy() {
+    this.world.free();
+  }
+
   /** @param {{ radius?: number, height?: number }} [size] */
   createCharacter(size) {
     return new Character(this, size);
@@ -171,7 +195,7 @@ export class Character {
     this.controller.setUp({ x: 0, y: 1, z: 0 });
     this.controller.setMaxSlopeClimbAngle((50 * Math.PI) / 180);
     this.controller.setMinSlopeSlideAngle((55 * Math.PI) / 180);
-    // steps up to 60 cm (also the lip where a cave mouth meets the terrain: the terrain hole is cut in 1 m cells), needs
+    // steps up to 60 cm, needs
     // 20 cm of room on top
     this.controller.enableAutostep(0.6, 0.2, false);
     this.controller.enableSnapToGround(0.5);
@@ -219,4 +243,65 @@ export class Character {
     this.physics.world.step();
     this.position = [next.x, next.y - this.height / 2, next.z];
   }
+}
+
+/**
+ * One terrain chunk as triangles (the renderer's: cell (i, j) = (i,j)(i,j+1)(i+1,j) and (i+1,j)(i,j+1)(i+1,j+1)),
+ * each cut where the hole mask crosses HOLE_KEEP: the part on the terrain side is kept (the mask is interpolated
+ * linearly along the triangle's edges).
+ * @param {number} cx  first vertex x
+ * @param {number} cz
+ * @param {number} nx  cells
+ * @param {number} nz
+ * @param {(i: number, j: number) => number} at      height at vertex
+ * @param {(i: number, j: number) => number} maskAt  hole mask at vertex (meters, < 0 = opening)
+ */
+export function cutTerrain(cx, cz, nx, nz, at, maskAt) {
+  const verts = [];
+  const sv = [];
+  const grid = new Int32Array((nx + 1) * (nz + 1));
+  for (let j = 0; j <= nz; j++) {
+    for (let i = 0; i <= nx; i++) {
+      grid[j * (nx + 1) + i] = verts.length / 3;
+      verts.push(cx + i, at(cx + i, cz + j), cz + j);
+      sv.push(HOLE_KEEP - maskAt(cx + i, cz + j)); // <= 0 = keep
+    }
+  }
+  const cache = new Map();
+  const cut = (a, b) => {
+    const key = a < b ? a * 4194304 + b : b * 4194304 + a;
+    let v = cache.get(key);
+    if (v !== undefined) return v;
+    const t = sv[a] / (sv[a] - sv[b]);
+    v = verts.length / 3;
+    for (let k = 0; k < 3; k++) verts.push(verts[a * 3 + k] + (verts[b * 3 + k] - verts[a * 3 + k]) * t);
+    sv.push(0);
+    cache.set(key, v);
+    return v;
+  };
+  const out = [];
+  const tri = (a, b, c) => {
+    const t = [a, b, c];
+    const keep = t.map((v) => sv[v] <= 0);
+    const n = keep.filter(Boolean).length;
+    if (n === 3) out.push(a, b, c);
+    if (n === 0 || n === 3) return;
+    const poly = [];
+    for (let i = 0; i < 3; i++) {
+      if (keep[i]) poly.push(t[i]);
+      if (keep[i] !== keep[(i + 1) % 3]) poly.push(cut(t[i], t[(i + 1) % 3]));
+    }
+    for (let i = 1; i + 1 < poly.length; i++) out.push(poly[0], poly[i], poly[i + 1]);
+  };
+  for (let j = 0; j < nz; j++) {
+    for (let i = 0; i < nx; i++) {
+      const a = grid[j * (nx + 1) + i];
+      const b = grid[j * (nx + 1) + i + 1];
+      const c = grid[(j + 1) * (nx + 1) + i];
+      const d = grid[(j + 1) * (nx + 1) + i + 1];
+      tri(a, c, b);
+      tri(b, c, d);
+    }
+  }
+  return { vertices: Float32Array.from(verts), indices: Uint32Array.from(out) };
 }

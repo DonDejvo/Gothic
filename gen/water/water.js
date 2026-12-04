@@ -1,5 +1,5 @@
 // Water surfaces: lakes (areas with `water`) and rivers (lines with `water`) -> ONE mesh for the game
-// (content/assets/world/water.mesh, drawn with one draw call). Runs in the world editor's "Build geometry"
+// (assets/world/water.mesh, drawn with one draw call). Runs in the world editor's "Build geometry"
 // on the CPU, after the terrain, because the water needs the final ground heights.
 //
 // Lake (area.water = { height, waves }):

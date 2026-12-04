@@ -4,7 +4,7 @@ import { expandModels } from '../gen/models/index.js';
 import { buildModelMesh, MODEL_SCHEMAS, resolveModelParams } from '../gen/models/schemas.js';
 import { objectTextureIds } from '../gen/models/export.js';
 
-const recipe = JSON.parse(readFileSync(new URL('../content/recipes/models.json', import.meta.url), 'utf8'));
+const recipe = JSON.parse(readFileSync(new URL('../templates/default/recipes/models.json', import.meta.url), 'utf8'));
 const layers = objectTextureIds(recipe);
 const layerOf = (id) => layers.indexOf(id);
 
@@ -68,7 +68,7 @@ describe('model generators', () => {
 import { clusterOrder } from '../gen/models/clusters.js';
 
 describe('cluster order', () => {
-  const recipe2 = JSON.parse(readFileSync(new URL('../content/recipes/models.json', import.meta.url), 'utf8'));
+  const recipe2 = JSON.parse(readFileSync(new URL('../templates/default/recipes/models.json', import.meta.url), 'utf8'));
   const pine = expandModels(recipe2).find((m) => m.group === 'pine');
 
   it('keeps every triangle with its corner order, and makes clusters compact', () => {

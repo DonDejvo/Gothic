@@ -223,35 +223,28 @@ export function validateWorld(world, tt) {
     for (const n of c.nodes ?? []) {
       if (!isPoint(n.p, 3)) r.err(`${at} node "${n.id}": p must be [x, y, z]`);
       if (!isNum(n.r) || n.r <= 0) r.err(`${at} node "${n.id}": r must be > 0`);
-      if (n.floor !== undefined && !(n.floor >= 0 && n.floor <= 1)) r.err(`${at} node "${n.id}": floor must be 0..1`);
     }
     for (const t of c.tunnels ?? []) {
       if (!nodeIds.has(t.from) || !nodeIds.has(t.to)) r.err(`${at}: tunnel ${t.from} -> ${t.to} references a missing node`);
       if (t.from === t.to) r.err(`${at}: tunnel connects "${t.from}" to itself`);
-      if (!isNum(t.r) || t.r <= 0) r.err(`${at}: tunnel ${t.from} -> ${t.to}: r must be > 0`);
       for (const p of t.via ?? []) if (!isPoint(p, 3)) r.err(`${at}: tunnel via points must be [x, y, z]`);
     }
-    if (!c.entrances?.length) r.warn(`${at}: no entrance (unreachable cave)`);
-    for (const e of c.entrances ?? []) {
-      if (!nodeIds.has(e.node)) r.err(`${at}: entrance references missing node "${e.node}"`);
-      if (!isPoint(e.at, 2)) r.err(`${at}: entrance "at" must be [x, z]`);
-      if (!isNum(e.r) || e.r <= 0) r.err(`${at}: entrance r must be > 0`);
-    }
-    // every node reachable from an entrance?
+    // every chamber connected to the others (entrances are found at build time: tunnels crossing the ground)
     const adj = new Map([...nodeIds].map((id) => [id, []]));
     for (const t of c.tunnels ?? []) {
       adj.get(t.from)?.push(t.to);
       adj.get(t.to)?.push(t.from);
     }
     const seen = new Set();
-    const stack = (c.entrances ?? []).map((e) => e.node).filter((id) => nodeIds.has(id));
+    const stack = c.nodes?.length ? [c.nodes[0].id] : [];
     while (stack.length) {
       const id = stack.pop();
       if (seen.has(id)) continue;
       seen.add(id);
       stack.push(...(adj.get(id) ?? []));
     }
-    for (const id of nodeIds) if (c.entrances?.length && !seen.has(id)) r.warn(`${at}: node "${id}" not connected to any entrance`);
+    for (const id of nodeIds) if (!seen.has(id)) r.warn(`${at}: chamber "${id}" is not connected to "${c.nodes[0].id}" by tunnels`);
+    if (c.entrances !== undefined) r.warn(`${at}: "entrances" is no longer used (a tunnel crossing the ground is the entrance)`);
     checkDetail(r, c.roughness, `${at} roughness`);
   }
 

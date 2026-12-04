@@ -1,74 +1,234 @@
-// One cave of world.json -> .mesh data.
+// Caves of world.json -> one mesh for all caves + the terrain's hole mask (world editor, Build Geometry).
 //
-//   1. cave graph -> list of shapes (chamber spheres, tunnel / entrance capsules)      (CPU, tiny)
-//   2. density field on a 3D grid around the cave                                       (GPU compute)
-//   3. surface nets -> triangles; drop triangles above the terrain surface              (CPU)
-//   4. hole mask: terrain points where the cave is open to the sky                      (CPU)
+// Per cave:
+//   1. cave graph -> shapes: a sphere per chamber, a tube per tunnel piece (between bend points)          (CPU)
+//   2. on a 3D grid around the cave (1 m), "rock" = below the ground AND outside the cave, with the edge
+//      where the two meet rounded over FILLET meters (gen/caves/shaders/caveField.wgsl)                    (GPU)
+//   3. surface nets -> triangles of the rock surface = terrain + fillet + cave walls                        (CPU)
+//   4. keep only the part that is not plain terrain: where the cave is closer than FILLET + BAND           (CPU)
+//      (the band = a 60 cm strip of plain terrain kept around the opening, 2 cm under the terrain, + a 0.6 m
+//      skirt hanging down from its outer edge)
+//   5. hole mask: the same test at the ground on a 0.25 m grid, in 32 m tiles (only tiles near an opening) (GPU)
 //
-// Floors: tunnels / entrance tubes have a floor sloping evenly between the chamber floors at their ends (see
-// caveShapes), so the floor runs smoothly through chambers and tunnels.
+// Why no gaps: the terrain drops its pixels where the mask says "cave" (mask < 0); the cave mesh reaches 60 cm
+// further (mask < BAND) and its outer strip lies on the terrain. A mesh vertex is kept if EITHER the 3D cave distance or
+// the terrain's own 2D hole mask says "opening", so the mesh is there wherever the terrain drops pixels. Both use the same field, so the mesh always
+// covers the hole. Vertices near the opening carry a "rim weight": the game moves them onto the terrain as it is
+// drawn at its current detail level (engine/shaders/cave.wgsl), so the edge also fits far-away coarse terrain.
 //
-// An entrance tube runs from its chamber's floor up to the ground at the entrance point. It is the
-// only shape allowed to break through the ground, wherever it meets the surface: a vertical shaft
-// makes a round hole, a horizontal tunnel into a hillside an elongated mouth on the slope. The
-// hole mask is read back from the field itself, so the terrain hole always matches the mouth.
+// Triangles are tagged with their part (chamber or tunnel) and grouped into 64-triangle clusters per part
+// (packCaves), which the game culls one by one.
 
 import shader from './shaders/caveField.wgsl?raw';
 import { surfaceNets } from './surfaceNets.js';
 import { Semantic } from '../../engine/io/mesh.js';
-import { bakeVertices } from '../lights/bake.js';
 
+export const CAVE_GENERATOR = 'cave@27'; // 27: ceilings only inward, 60 cm strip 2 cm under the terrain + skirt; 26: wall + ceiling noise, all sizes by radius; 25: ceiling noise (3 sizes, upper half only); 24: 1 m voxels (4x fewer triangles); 23: ground points moved onto the terrain along their normal (no flipped triangles); 22: mesh kept where the cave distance OR the terrain's hole mask says opening; 21: 30 cm band, exact triangle facing; 20: new caves: rock field with a fillet at the ground, mesh cut by the field, hole mask tiles
+
+export const VOXEL = 1; // meters between grid corners (= the nearest terrain's 1 m cells; 0.5 m was 4x the triangles)
+const MAX_CORNERS = 12_000_000; // ~150 MB of field data; above this the voxel size grows
+const SMOOTH_JOIN = 1.5; // meters over which tunnels blend into chambers
+export const FILLET = 2; // meters over which the ground bends into a cave opening
+export const BAND = 0.6; // meters of plain terrain kept around an opening (under the terrain's hole edge)
+export const SKIRT = 0.6; // meters the skirt hangs down from the mesh's outer edge (under the terrain)
+const DIP = 0.02; // meters the kept terrain strip sits under the terrain (the terrain wins where both are drawn)
+const RIM_FADE = 1.5; // meters (of cave distance) over which the rim weight fades from 1 to 0 inside the opening
+export const HOLE_TILE = 32; // meters per hole mask tile (= the smallest terrain square)
+export const HOLE_SAMPLES = 129; // samples per tile side (0.25 m apart, the outer ones shared with the neighbor)
+const HOLE_KEEP = BAND + 0.5; // keep a tile if the mask somewhere in it is below this (meters): the whole strip is in kept tiles
 /** Byte offset of the baked light (rgba8) in each 24-byte cave vertex. */
 export const CAVE_BAKED_OFFSET = 20;
-
-export const CAVE_GENERATOR = 'cave@13'; // 13: capped 0.3 m below the ground outside entrance tubes (no ragged pieces at mouths); 12: tube floors slope from chamber floor to chamber floor, only the largest connected piece kept (no loose pieces at mouths); 11: entrance tube bottom meets the ground (no lip); 10: tunnels between flat-floored chambers run along the floors; 9: flat floors in tunnels / entrances between flat-floored chambers, hole mask over the whole height a terrain cell spans (steep faces); // 8: baked static lights per vertex; // 7: per-vertex region textures (underground types); // 4: only entrances break the ground, hole mask from the field; 5: exact cut at the ground; 6: caves.json layers = slope rule
-
-export const VOXEL = 0.5; // meters between grid corners
-const MAX_CORNERS = 12_000_000; // ~48 MB of floats; above this the voxel size grows
-const SMOOTH_JOIN = 1.5; // meters over which tunnels blend into chambers
+export const CLUSTER_TRIANGLES = 64;
 
 /**
- * The shapes the density field is made of.
- * @param {any} cave
- * @param {(x: number, z: number) => number} groundAt
+ * Shapes of a cave: chamber spheres and tube pieces. Tunnel radius runs from the `from` chamber's radius to the
+ * `to` chamber's, by length along the bend points.
+ * @param {{ nodes: { id: string, p: number[], r: number }[], tunnels?: { from: string, to: string, via?: number[][] }[] }} cave
+ * @returns {{ kind: number, part: number, a: number[], ra: number, b: number[], rb: number }[]}
  */
-export function caveShapes(cave, groundAt) {
+export function caveShapes(cave) {
   const shapes = [];
   const nodes = new Map(cave.nodes.map((n) => [n.id, n]));
-  // floor 0 = round bottom, 1 = cut flat at 40 % of the radius below the center
-  const floorOf = (n) => n.p[1] - n.r * (1 - 0.6 * (n.floor ?? 0));
-  for (const n of cave.nodes) shapes.push({ kind: 0, a: n.p, ra: n.r, b: n.p, rb: n.r, floorY: floorOf(n), floorB: 0 });
-  // Tubes (tunnels, entrances): the floor slopes evenly from the floor at one end to the floor at the other (a
-  // chamber's floor = its flat cut, or its lowest point; a via point = an axis point). The tube's axis runs
-  // FLOOR_UP x radius above that floor and the floor cuts its round bottom flat (walkable width ~1.4 x radius), so
-  // chambers and tunnels meet at the same floor height: no steps up into a tunnel, no trench below a chamber.
-  const FLOOR_UP = 0.7;
-  const tube = (kind, pts, floors, ra, rb) => {
-    const last = pts.length - 1;
-    for (let i = 0; i < last; i++) {
-      const ta = ra + ((rb - ra) * i) / last;
-      const tb = ra + ((rb - ra) * (i + 1)) / last;
-      const axis = (p, f, r) => [p[0], f + FLOOR_UP * r, p[2]];
-      shapes.push({ kind, a: axis(pts[i], floors[i], ta), ra: ta, b: axis(pts[i + 1], floors[i + 1], tb), rb: tb, floorY: floors[i], floorB: floors[i + 1] });
-    }
-  };
-  for (const t of cave.tunnels ?? []) {
+  cave.nodes.forEach((n, i) => shapes.push({ kind: 0, part: i, a: n.p, ra: n.r, b: n.p, rb: n.r }));
+  (cave.tunnels ?? []).forEach((t, k) => {
     const a = nodes.get(t.from);
     const b = nodes.get(t.to);
-    if (!a || !b) continue;
-    const via = t.via ?? [];
-    tube(1, [a.p, ...via, b.p], [floorOf(a), ...via.map((v) => v[1] - FLOOR_UP * t.r), floorOf(b)], t.r, t.r);
-  }
-  for (const e of cave.entrances ?? []) {
-    const n = nodes.get(e.node);
-    if (!n) continue;
-    // from the chamber's floor up to the ground at the entrance point: the floor meets the ground there, no lip
-    // (a vertical shaft: the sloped floor stays below the tube, it is just a round shaft)
-    const ground = groundAt(e.at[0], e.at[1]);
-    tube(2, [n.p, [e.at[0], ground, e.at[1]]], [floorOf(n), ground], Math.min(e.r, n.r), e.r);
-  }
+    if (!a || !b) return;
+    const pts = [a.p, ...(t.via ?? []), b.p];
+    const lens = [0];
+    for (let i = 1; i < pts.length; i++) lens.push(lens[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2]));
+    const total = lens[lens.length - 1] || 1;
+    const r = (i) => a.r + ((b.r - a.r) * lens[i]) / total;
+    for (let i = 0; i + 1 < pts.length; i++) shapes.push({ kind: 1, part: cave.nodes.length + k, a: pts[i], ra: r(i), b: pts[i + 1], rb: r(i + 1) });
+  });
   return shapes;
 }
+
+/**
+ * Cut every triangle where a per-vertex value s crosses 0: keep the part with s <= 0. A triangle with one corner
+ * kept becomes one smaller triangle, with two a quad (2 triangles). New vertices interpolate everything; the
+ * winding stays, so the pieces keep facing the same way.
+ * @param {{ positions: number[] | Float32Array, normals: number[] | Float32Array, indices: ArrayLike<number> }} mesh
+ * @param {ArrayLike<number>} s  per vertex
+ * @param {{ floats?: number[][], ints?: number[][] }} [extra]  more per-vertex values to carry (floats interpolated,
+ *   ints copied from the kept corner); arrays are extended in place
+ */
+export function clipMesh(mesh, s, extra = {}) {
+  const pos = Array.from(mesh.positions);
+  const nrm = Array.from(mesh.normals);
+  const vcount = pos.length / 3;
+  const sv = Array.from(s);
+  const floats = extra.floats ?? [];
+  const ints = extra.ints ?? [];
+  const cache = new Map();
+  const cut = (a, b) => {
+    const key = a < b ? a * 4194304 + b : b * 4194304 + a;
+    let v = cache.get(key);
+    if (v !== undefined) return v;
+    const t = sv[a] / (sv[a] - sv[b]);
+    v = pos.length / 3;
+    for (let k = 0; k < 3; k++) {
+      pos.push(pos[a * 3 + k] + (pos[b * 3 + k] - pos[a * 3 + k]) * t);
+      nrm.push(nrm[a * 3 + k] + (nrm[b * 3 + k] - nrm[a * 3 + k]) * t);
+    }
+    sv.push(0);
+    for (const f of floats) f.push(f[a] + (f[b] - f[a]) * t);
+    const keep = sv[a] <= 0 ? a : b;
+    for (const n of ints) n.push(n[keep]);
+    cache.set(key, v);
+    return v;
+  };
+  const out = [];
+  const idx = mesh.indices;
+  for (let t = 0; t < idx.length; t += 3) {
+    const tri = [idx[t], idx[t + 1], idx[t + 2]];
+    const keep = tri.map((v) => sv[v] <= 0);
+    const n = (keep[0] ? 1 : 0) + (keep[1] ? 1 : 0) + (keep[2] ? 1 : 0);
+    if (n === 3) out.push(tri[0], tri[1], tri[2]);
+    if (n === 0 || n === 3) continue;
+    const poly = [];
+    for (let i = 0; i < 3; i++) {
+      const a = tri[i];
+      const b = tri[(i + 1) % 3];
+      if (keep[i]) poly.push(a);
+      if (keep[i] !== keep[(i + 1) % 3]) poly.push(cut(a, b));
+    }
+    for (let i = 1; i + 1 < poly.length; i++) out.push(poly[0], poly[i], poly[i + 1]);
+  }
+  void vcount;
+  return { positions: pos, normals: nrm, indices: out };
+}
+
+/**
+ * Move vertex v onto the full-detail terrain surface along its normal (bisection on the height above the terrain).
+ * Along the normal, not straight down: on a cliff that is sideways, by centimeters; snapping straight down moved
+ * points there by a meter and flipped small triangles over (back-face culling then dropped them: holes).
+ * @param {number[]} pos
+ * @param {number[]} nrm
+ * @param {number} v
+ * @param {import('../../engine/world/heightmap.js').Heightmap} heightmap
+ */
+export function projectOntoTerrain(pos, nrm, v, heightmap) {
+  const x = pos[v * 3];
+  const y = pos[v * 3 + 1];
+  const z = pos[v * 3 + 2];
+  const len = Math.hypot(nrm[v * 3], nrm[v * 3 + 1], nrm[v * 3 + 2]) || 1;
+  const nx = nrm[v * 3] / len;
+  const ny = nrm[v * 3 + 1] / len;
+  const nz = nrm[v * 3 + 2] / len;
+  const above = (t) => y + t * ny - heightmap.sampleTriangle(x + t * nx, z + t * nz);
+  let a = -2;
+  let b = 2;
+  let fa = above(a);
+  if (fa * above(b) > 0) return; // no crossing within 2 m: leave it
+  for (let i = 0; i < 24; i++) {
+    const m = (a + b) / 2;
+    const fm = above(m);
+    if (fm * fa > 0) (a = m), (fa = fm);
+    else b = m;
+  }
+  const t = (a + b) / 2;
+  pos[v * 3] = x + t * nx;
+  pos[v * 3 + 2] = z + t * nz;
+  pos[v * 3 + 1] = heightmap.sampleTriangle(pos[v * 3], pos[v * 3 + 2]);
+}
+
+/**
+ * A skirt along the mesh's outer edge (its open edges = the rim of the kept terrain strip around each opening): a
+ * band hanging SKIRT meters straight down, under the terrain, with triangles facing both ways. Where the terrain's
+ * cut edge and the cave mesh don't meet exactly (steep ground, coarse terrain far away), a view ray slipping
+ * between them hits the skirt instead of showing the sky. Skirt vertices have rim weight 1 (they follow the
+ * terrain as drawn, like the strip).
+ * @param {{ positions: number[], normals: number[], indices: number[] }} mesh  extended in place
+ * @param {number[]} rim   per vertex, extended in place
+ * @param {number[]} part  per vertex, extended in place
+ */
+export function addSkirt(mesh, rim, part) {
+  const idx = mesh.indices;
+  // directed edges: an edge whose reverse is missing is open (used by one triangle only)
+  const key = (a, b) => a * 4194304 + b;
+  const edges = new Set();
+  for (let t = 0; t < idx.length; t += 3) {
+    for (let k = 0; k < 3; k++) edges.add(key(idx[t + k], idx[t + ((k + 1) % 3)]));
+  }
+  const below = new Map(); // vertex -> its copy SKIRT lower
+  const lower = (v) => {
+    let w = below.get(v);
+    if (w !== undefined) return w;
+    w = mesh.positions.length / 3;
+    mesh.positions.push(mesh.positions[v * 3], mesh.positions[v * 3 + 1] - SKIRT, mesh.positions[v * 3 + 2]);
+    mesh.normals.push(mesh.normals[v * 3], mesh.normals[v * 3 + 1], mesh.normals[v * 3 + 2]);
+    rim.push(1);
+    part.push(part[v]);
+    below.set(v, w);
+    return w;
+  };
+  const n = idx.length;
+  for (let t = 0; t < n; t += 3) {
+    if (idx[t] === idx[t + 1] || idx[t + 1] === idx[t + 2]) continue;
+    for (let k = 0; k < 3; k++) {
+      const a = idx[t + k];
+      const b = idx[t + ((k + 1) % 3)];
+      if (edges.has(key(b, a))) continue; // shared with a neighbor: not the edge
+      const a2 = lower(a);
+      const b2 = lower(b);
+      // both sides (the skirt is seen from inside the opening and from outside under the terrain's edge)
+      idx.push(a, b2, b, a, a2, b2);
+      idx.push(a, b, b2, a, b2, a2);
+    }
+  }
+}
+
+/** Trilinear sample of a grid (x fastest) at grid coordinates (gx, gy, gz). */
+function trilinear(grid, dims, gx, gy, gz) {
+  const [nx, ny, nz] = dims;
+  const i = Math.min(nx - 2, Math.max(0, Math.floor(gx)));
+  const j = Math.min(ny - 2, Math.max(0, Math.floor(gy)));
+  const k = Math.min(nz - 2, Math.max(0, Math.floor(gz)));
+  const fx = gx - i;
+  const fy = gy - j;
+  const fz = gz - k;
+  const at = (a, b, c) => grid[a + nx * (b + ny * c)];
+  const x00 = at(i, j, k) + (at(i + 1, j, k) - at(i, j, k)) * fx;
+  const x10 = at(i, j + 1, k) + (at(i + 1, j + 1, k) - at(i, j + 1, k)) * fx;
+  const x01 = at(i, j, k + 1) + (at(i + 1, j, k + 1) - at(i, j, k + 1)) * fx;
+  const x11 = at(i, j + 1, k + 1) + (at(i + 1, j + 1, k + 1) - at(i, j + 1, k + 1)) * fx;
+  const y0 = x00 + (x10 - x00) * fy;
+  const y1 = x01 + (x11 - x01) * fy;
+  return y0 + (y1 - y0) * fz;
+}
+
+/**
+ * @typedef {object} CaveResult
+ * @property {string} id
+ * @property {number[]} positions
+ * @property {number[]} normals
+ * @property {number[]} rim     per vertex 0..1: how much the vertex follows the drawn terrain
+ * @property {number[]} part    per vertex: chamber / tunnel number
+ * @property {number[]} indices
+ * @property {{ i: number, j: number, data: Float32Array }[]} holeTiles  mask values (meters, < 0 = hole)
+ * @property {{ grid: string, voxel: number, triangles: number, ms: number }} stats
+ */
 
 export class CaveGenerator {
   /** @param {GPUDevice} device */
@@ -78,23 +238,23 @@ export class CaveGenerator {
     module.getCompilationInfo().then((info) => {
       for (const m of info.messages) console[m.type === 'error' ? 'error' : 'warn'](`caveField.wgsl ${m.lineNum}:${m.linePos} ${m.message}`);
     });
-    this.pipeline = device.createComputePipeline({ label: 'cave field', layout: 'auto', compute: { module, entryPoint: 'main' } });
+    this.fieldPipeline = device.createComputePipeline({ label: 'cave field', layout: 'auto', compute: { module, entryPoint: 'field' } });
+    this.maskPipeline = device.createComputePipeline({ label: 'cave hole mask', layout: 'auto', compute: { module, entryPoint: 'mask' } });
   }
 
   /**
    * @param {any} cave  one entry of world.caves
-   * @param {(x: number, z: number) => number} groundAt  terrain height (for the entrance and the clipping)
-   * @param {(xz: Float32Array) => Promise<Uint32Array>} regionsAt  terrain textures at points (TerrainGenerator.regionsAt)
-   * @param {import('../lights/bake.js').StaticLight[]} [lights]  static lights to bake into the vertices
+   * @param {import('../../engine/world/heightmap.js').Heightmap} heightmap
+   * @returns {Promise<CaveResult>}
    */
-  async generate(cave, groundAt, regionsAt, lights = []) {
+  async generate(cave, heightmap) {
     const t0 = performance.now();
-    const shapes = caveShapes(cave, groundAt);
+    const shapes = caveShapes(cave);
     if (!shapes.length) throw new Error(`cave "${cave.id}" has no chambers`);
     const rough = cave.roughness ?? { amplitude: 0.8, scale: 3 };
 
-    // grid bounds: every shape's box, plus room for the roughness and a margin of rock
-    const margin = rough.amplitude + SMOOTH_JOIN + 2;
+    // grid bounds: every shape's box, plus room for the roughness, the fillet and some rock
+    const margin = rough.amplitude + SMOOTH_JOIN + FILLET + BAND + 2;
     const lo = [Infinity, Infinity, Infinity];
     const hi = [-Infinity, -Infinity, -Infinity];
     for (const s of shapes) {
@@ -114,309 +274,310 @@ export class CaveGenerator {
     }
     const count = dims[0] * dims[1] * dims[2];
 
-    // GPU: density field
+    // hole mask tiles over the cave's x/z box; the ground patch covers them too
+    const ti0 = Math.max(0, Math.floor(lo[0] / HOLE_TILE));
+    const tj0 = Math.max(0, Math.floor(lo[2] / HOLE_TILE));
+    const tiles = (heightmap.width - 1) / HOLE_TILE;
+    const ti1 = Math.min(tiles - 1, Math.floor(hi[0] / HOLE_TILE));
+    const tj1 = Math.min(tiles - 1, Math.floor(hi[2] / HOLE_TILE));
+    const gx0 = ti0 * HOLE_TILE;
+    const gz0 = tj0 * HOLE_TILE;
+    // (from the first tile's corner to past both the last tile and the grid box)
+    const gw = Math.max((ti1 + 1) * HOLE_TILE, Math.ceil(hi[0])) - gx0 + 2;
+    const gh = Math.max((tj1 + 1) * HOLE_TILE, Math.ceil(hi[2])) - gz0 + 2;
+    const groundData = new Float32Array(gw * gh);
+    for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) groundData[j * gw + i] = heightmap.at(gx0 + i, gz0 + j);
+
+    const tileList = [];
+    for (let j = tj0; j <= tj1; j++) for (let i = ti0; i <= ti1; i++) tileList.push([i, j]);
+    const per = HOLE_SAMPLES * HOLE_SAMPLES;
+    const points = new Float32Array(tileList.length * per * 2);
+    const step = HOLE_TILE / (HOLE_SAMPLES - 1);
+    tileList.forEach(([ti, tj], t) => {
+      for (let b = 0; b < HOLE_SAMPLES; b++) {
+        for (let a = 0; a < HOLE_SAMPLES; a++) {
+          const o = (t * per + b * HOLE_SAMPLES + a) * 2;
+          points[o] = ti * HOLE_TILE + a * step;
+          points[o + 1] = tj * HOLE_TILE + b * step;
+        }
+      }
+    });
+    const pointCount = points.length / 2;
+
+    // GPU: field + mask
     const { device } = this;
     const shapeData = new Float32Array(shapes.length * 12);
-    shapes.forEach((s, i) => shapeData.set([...s.a, s.ra, ...s.b, s.rb, s.kind, s.floorY, s.floorB, 0], i * 12));
-    // terrain heights under the grid, 1 m apart (the shader interpolates between them)
-    const gx0 = Math.floor(lo[0]) - 1;
-    const gz0 = Math.floor(lo[2]) - 1;
-    const gw = Math.ceil(hi[0]) + 2 - gx0;
-    const gh = Math.ceil(hi[2]) + 2 - gz0;
-    const groundData = new Float32Array(gw * gh);
-    for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) groundData[j * gw + i] = groundAt(gx0 + i, gz0 + j);
+    shapes.forEach((s, i) => shapeData.set([...s.a, s.ra, ...s.b, s.rb, s.kind, s.part, 0, 0], i * 12));
     const params = new ArrayBuffer(96);
     new Float32Array(params, 0, 4).set([...lo, voxel]);
     new Uint32Array(params, 16, 4).set([...dims, shapes.length]);
-    new Float32Array(params, 32, 4).set([rough.amplitude, rough.scale, SMOOTH_JOIN, 0]);
-    new Uint32Array(params, 48, 4).set([cave.seed >>> 0, 0, 0, 0]);
+    new Float32Array(params, 32, 4).set([rough.amplitude, rough.scale, SMOOTH_JOIN, FILLET]);
+    new Uint32Array(params, 48, 4).set([cave.seed >>> 0, pointCount, 0, 0]);
     new Float32Array(params, 64, 4).set([gx0, gz0, 0, 0]);
     new Uint32Array(params, 80, 4).set([gw, gh, 0, 0]);
 
-    const storage = (data) => {
-      const b = device.createBuffer({ size: data.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-      device.queue.writeBuffer(b, 0, data);
+    const S = GPUBufferUsage.STORAGE;
+    const buffers = [];
+    const make = (size, usage, data) => {
+      const b = device.createBuffer({ label: 'cave generator', size: Math.max(16, size), usage });
+      if (data) device.queue.writeBuffer(b, 0, data);
+      buffers.push(b);
       return b;
     };
-    const paramBuf = device.createBuffer({ size: 96, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    device.queue.writeBuffer(paramBuf, 0, params);
-    const shapeBuf = storage(shapeData);
-    const groundBuf = storage(groundData);
-    const fieldBuf = device.createBuffer({ size: count * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
-    const readBuf = device.createBuffer({ size: count * 4, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    const paramBuf = make(96, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST, params);
+    const shapeBuf = make(shapeData.byteLength, S | GPUBufferUsage.COPY_DST, shapeData);
+    const groundBuf = make(groundData.byteLength, S | GPUBufferUsage.COPY_DST, groundData);
+    const fieldBuf = make(count * 8, S | GPUBufferUsage.COPY_SRC);
+    const partBuf = make(count * 4, S | GPUBufferUsage.COPY_SRC);
+    const pointBuf = make(points.byteLength, S | GPUBufferUsage.COPY_DST, points);
+    const maskBuf = make(pointCount * 4, S | GPUBufferUsage.COPY_SRC);
+    const readField = make(count * 8, GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST);
+    const readPart = make(count * 4, GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST);
+    const readMask = make(pointCount * 4, GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST);
 
+    const group = (pipeline, entries) =>
+      device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: entries.map(([binding, buffer]) => ({ binding, resource: { buffer } })) });
     const encoder = device.createCommandEncoder();
     const pass = encoder.beginComputePass();
-    pass.setPipeline(this.pipeline);
-    pass.setBindGroup(
-      0,
-      device.createBindGroup({
-        layout: this.pipeline.getBindGroupLayout(0),
-        entries: [
-          { binding: 0, resource: { buffer: paramBuf } },
-          { binding: 1, resource: { buffer: shapeBuf } },
-          { binding: 2, resource: { buffer: fieldBuf } },
-          { binding: 3, resource: { buffer: groundBuf } },
-        ],
-      }),
-    );
+    pass.setPipeline(this.fieldPipeline);
+    pass.setBindGroup(0, group(this.fieldPipeline, [[0, paramBuf], [1, shapeBuf], [2, groundBuf], [3, fieldBuf], [4, partBuf]]));
     pass.dispatchWorkgroups(Math.ceil(dims[0] / 4), Math.ceil(dims[1] / 4), Math.ceil(dims[2] / 4));
+    pass.setPipeline(this.maskPipeline);
+    pass.setBindGroup(0, group(this.maskPipeline, [[0, paramBuf], [1, shapeBuf], [2, groundBuf], [5, pointBuf], [6, maskBuf]]));
+    const groups = Math.ceil(pointCount / 64);
+    pass.dispatchWorkgroups(Math.min(groups, 65535), Math.ceil(groups / 65535));
     pass.end();
-    encoder.copyBufferToBuffer(fieldBuf, 0, readBuf, 0, count * 4);
+    encoder.copyBufferToBuffer(fieldBuf, 0, readField, 0, count * 8);
+    encoder.copyBufferToBuffer(partBuf, 0, readPart, 0, count * 4);
+    encoder.copyBufferToBuffer(maskBuf, 0, readMask, 0, pointCount * 4);
     device.queue.submit([encoder.finish()]);
-    await readBuf.mapAsync(GPUMapMode.READ);
-    const field = new Float32Array(readBuf.getMappedRange().slice(0));
-    readBuf.unmap();
-    for (const b of [paramBuf, shapeBuf, groundBuf, fieldBuf, readBuf]) b.destroy();
-    const tField = performance.now();
+    const read = async (b) => {
+      await b.mapAsync(GPUMapMode.READ);
+      const out = b.getMappedRange().slice(0);
+      b.unmap();
+      return out;
+    };
+    const both = new Float32Array(await read(readField));
+    const parts = new Uint32Array(await read(readPart));
+    const mask = new Float32Array(await read(readMask));
+    for (const b of buffers) b.destroy();
 
-    // CPU: surface nets, then drop the part of the entrance tubes above the ground (they may break
-    // through the surface, so their walls would stick up out of the hole)
-    const net = surfaceNets(field, dims[0], dims[1], dims[2], lo, voxel);
-    const clipped = largestPiece(clipAtGround(net, groundAt));
-    const mesh = packMesh(clipped.positions, clipped.normals, clipped.indices);
-    await addRegionLayers(mesh, regionsAt);
-    bakeVertices(mesh, lights, CAVE_BAKED_OFFSET);
-    const holes = holeMask(field, dims, lo, voxel, groundAt);
+    // CPU: surface of the rock
+    const rock = new Float32Array(count);
+    const caveD = new Float32Array(count);
+    for (let i = 0; i < count; i++) {
+      rock[i] = both[i * 2];
+      caveD[i] = both[i * 2 + 1];
+    }
+    const net = surfaceNets(rock, dims[0], dims[1], dims[2], lo, voxel);
+    const vcount = net.positions.length / 3;
+    // per vertex: c = cave distance - FILLET (< 0: the ground is bent / opened here), part = nearest corner's part
+    const c = new Array(vcount);
+    const part = new Array(vcount);
+    for (let v = 0; v < vcount; v++) {
+      const gx = (net.positions[v * 3] - lo[0]) / voxel;
+      const gy = (net.positions[v * 3 + 1] - lo[1]) / voxel;
+      const gz = (net.positions[v * 3 + 2] - lo[2]) / voxel;
+      c[v] = trilinear(caveD, dims, gx, gy, gz) - FILLET;
+      const i = Math.min(dims[0] - 1, Math.round(gx));
+      const j = Math.min(dims[1] - 1, Math.round(gy));
+      const k = Math.min(dims[2] - 1, Math.round(gz));
+      part[v] = parts[i + dims[0] * (j + dims[1] * k)];
+    }
+    // the hole mask as the terrain sees it (bilinear between the 0.25 m samples), at any x, z
+    const tileIndex = new Map(tileList.map(([i, j], t) => [`${i},${j}`, t]));
+    const maskAt = (x, z) => {
+      const ti = Math.floor(x / HOLE_TILE);
+      const tj = Math.floor(z / HOLE_TILE);
+      const t = tileIndex.get(`${ti},${tj}`);
+      if (t === undefined) return Infinity;
+      const lx = ((x - ti * HOLE_TILE) / HOLE_TILE) * (HOLE_SAMPLES - 1);
+      const lz = ((z - tj * HOLE_TILE) / HOLE_TILE) * (HOLE_SAMPLES - 1);
+      const a = Math.min(HOLE_SAMPLES - 2, Math.floor(lx));
+      const b = Math.min(HOLE_SAMPLES - 2, Math.floor(lz));
+      const fx = lx - a;
+      const fz = lz - b;
+      const o = t * per + b * HOLE_SAMPLES + a;
+      const m0 = mask[o] + (mask[o + 1] - mask[o]) * fx;
+      const m1 = mask[o + HOLE_SAMPLES] + (mask[o + HOLE_SAMPLES + 1] - mask[o + HOLE_SAMPLES]) * fx;
+      return m0 + (m1 - m0) * fz;
+    };
+    // Keep the cave walls, the fillet and the band; drop the plain terrain. A vertex is kept when EITHER the cave
+    // distance at the vertex OR the terrain's hole mask at its x, z says "opening (+ band)": the two can disagree a
+    // little, and on steep ground a few cm in x, z are a big step in height. With both, the mesh is always there
+    // where the terrain drops its pixels.
+    const m2 = [];
+    for (let v = 0; v < vcount; v++) m2.push(maskAt(net.positions[v * 3], net.positions[v * 3 + 2]));
+    const s = c.map((x, v) => Math.min(x, m2[v]) - BAND);
+    const cut = clipMesh(net, s, { floats: [c], ints: [part] });
+    // the ground part (cave distance >= FILLET: plain terrain) lies exactly on the terrain (the full-detail mesh), and
+    // follows the terrain as drawn (rim weight 1); inside the opening the rim weight fades out
+    const rim = [];
+    for (let v = 0; v < cut.positions.length / 3; v++) {
+      if (c[v] >= 0) {
+        projectOntoTerrain(cut.positions, cut.normals, v, heightmap);
+        cut.positions[v * 3 + 1] -= DIP;
+      }
+      rim.push(c[v] >= 0 ? 1 : Math.max(0, 1 + c[v] / RIM_FADE));
+    }
+    addSkirt(cut, rim, part);
+
+    // hole mask tiles that have (or nearly have) an opening
+    const holeTiles = [];
+    tileList.forEach(([i, j], t) => {
+      const data = mask.slice(t * per, (t + 1) * per);
+      let min = Infinity;
+      for (const m of data) min = Math.min(min, m);
+      if (min < HOLE_KEEP) holeTiles.push({ i, j, data });
+    });
+
     return {
-      mesh,
-      holes,
-      stats: {
-        grid: dims.join('×'),
-        voxel,
-        vertices: mesh.vertexCount,
-        triangles: mesh.indices.length / 3,
-        fieldMs: Math.round(tField - t0),
-        meshMs: Math.round(performance.now() - tField),
-      },
+      id: cave.id,
+      positions: cut.positions,
+      normals: cut.normals,
+      rim,
+      part,
+      indices: cut.indices,
+      holeTiles,
+      stats: { grid: dims.join('×'), voxel, triangles: cut.indices.length / 3, ms: Math.round(performance.now() - t0) },
     };
   }
 }
 
-/**
- * Keep only the largest connected piece of the mesh (triangles sharing vertices). Cutting at the ground leaves small
- * loose pieces near a mouth (bits of ceiling under a bump of the ground): from outside the terrain hides them, from
- * inside the cave they hang in the air.
- */
-function largestPiece(m) {
-  const vcount = m.positions.length / 3;
-  const parent = Int32Array.from({ length: vcount }, (_, i) => i);
-  const root = (v) => {
-    while (parent[v] !== v) v = parent[v] = parent[parent[v]];
-    return v;
-  };
-  const idx = m.indices;
-  for (let t = 0; t < idx.length; t += 3) {
-    const a = root(idx[t]);
-    parent[root(idx[t + 1])] = a;
-    parent[root(idx[t + 2])] = root(a);
-  }
-  const count = new Map();
-  for (let t = 0; t < idx.length; t += 3) {
-    const r = root(idx[t]);
-    count.set(r, (count.get(r) ?? 0) + 1);
-  }
-  let best = -1;
-  let bestN = 0;
-  for (const [r, n] of count) if (n > bestN) [best, bestN] = [r, n];
-  // only the kept triangles and their vertices
-  const remap = new Int32Array(vcount).fill(-1);
-  const pos = [];
-  const nrm = [];
-  const out = [];
-  for (let t = 0; t < idx.length; t += 3) {
-    if (root(idx[t]) !== best) continue;
-    for (let k = 0; k < 3; k++) {
-      const v = idx[t + k];
-      if (remap[v] < 0) {
-        remap[v] = pos.length / 3;
-        pos.push(m.positions[v * 3], m.positions[v * 3 + 1], m.positions[v * 3 + 2]);
-        nrm.push(m.normals[v * 3], m.normals[v * 3 + 1], m.normals[v * 3 + 2]);
-      }
-      out.push(remap[v]);
-    }
-  }
-  return { positions: Float32Array.from(pos), normals: Float32Array.from(nrm), indices: out };
+/** Spread the lower 10 bits of v so there are two zero bits between them (3D Morton code). */
+function spread(v) {
+  v &= 1023;
+  v = (v | (v << 16)) & 0x030000ff;
+  v = (v | (v << 8)) & 0x0300f00f;
+  v = (v | (v << 4)) & 0x030c30c3;
+  v = (v | (v << 2)) & 0x09249249;
+  return v;
 }
 
 /**
- * Cut every triangle at the ground: keep the part below the surface, drop the part above.
- * s = height above the ground at each vertex; where s changes sign along an edge, a new vertex is
- * put at the crossing (linear interpolation, s = 0). A triangle with one vertex below becomes one
- * smaller triangle, with two below a quad = 2 triangles. Over one small triangle the ground is
- * nearly flat, so the cut lies on the terrain surface (which covers it, outside the hole).
+ * All caves -> one mesh in 64-triangle clusters. Per cave and part (chamber / tunnel) the triangles are sorted
+ * along a Z-order curve, so each cluster is a compact patch; a part's last cluster is filled up with empty
+ * (zero-size) triangles, so no cluster mixes two parts.
+ *
+ * Vertex (24 bytes): position float32x3, normal snorm8x4, layers uint8x4 (texture A, texture B, weight of B,
+ * rim weight 0..255), baked light unorm8x4 (Build Lighting).
+ * @param {CaveResult[]} caves
+ * @param {Uint32Array} regions  per vertex of all caves in order: texture A, B, weight (gen/terrain regionsAt)
+ * @returns {{ mesh: import('../../engine/io/mesh.js').MeshData, caves: { id: string, firstCluster: number, clusterCount: number, bounds: number[] }[] }}
  */
-function clipAtGround(net, groundAt) {
-  const pos = Array.from(net.positions);
-  const nrm = Array.from(net.normals);
-  const vcount = pos.length / 3;
-  const s = new Float32Array(vcount);
-  for (let v = 0; v < vcount; v++) s[v] = pos[v * 3 + 1] - groundAt(pos[v * 3], pos[v * 3 + 2]);
-  const sOf = (v) => (v < vcount ? s[v] : 0);
-  const cache = new Map(); // edge -> new vertex, so neighbouring triangles share it
-  const cut = (a, b) => {
-    const key = a < b ? a * 4194304 + b : b * 4194304 + a;
-    let v = cache.get(key);
-    if (v !== undefined) return v;
-    const t = sOf(a) / (sOf(a) - sOf(b));
-    v = pos.length / 3;
-    for (let k = 0; k < 3; k++) {
-      pos.push(pos[a * 3 + k] + (pos[b * 3 + k] - pos[a * 3 + k]) * t);
-      nrm.push(nrm[a * 3 + k] + (nrm[b * 3 + k] - nrm[a * 3 + k]) * t);
-    }
-    cache.set(key, v);
-    return v;
-  };
-  const out = [];
-  const idx = net.indices;
-  for (let t = 0; t < idx.length; t += 3) {
-    const tri = [idx[t], idx[t + 1], idx[t + 2]];
-    const below = tri.map((v) => s[v] <= 0);
-    const n = below.filter(Boolean).length;
-    if (n === 3) out.push(...tri);
-    if (n === 0 || n === 3) continue;
-    // walk the triangle's corners in order, keeping the corners below and adding edge crossings
-    // (keeps the winding, so the pieces still face the air)
-    const poly = [];
-    for (let i = 0; i < 3; i++) {
-      const a = tri[i];
-      const b = tri[(i + 1) % 3];
-      if (below[i]) poly.push(a);
-      if (below[i] !== below[(i + 1) % 3]) poly.push(cut(a, b));
-    }
-    for (let i = 1; i + 1 < poly.length; i++) out.push(poly[0], poly[i], poly[i + 1]);
-  }
-  return { positions: Float32Array.from(pos), normals: Float32Array.from(nrm), indices: out };
-}
-
-/**
- * Terrain points (1 m grid) where the cave is open to the sky: the field is air just below the
- * surface. Shrunk by one point on every side, so the terrain overlaps the cut rim of the walls.
- * @returns {{ x0: number, z0: number, w: number, h: number, data: Uint8Array } | null}  255 = hole
- */
-function holeMask(field, dims, lo, voxel, groundAt) {
-  const [nx, ny, nz] = dims;
-  const sample = (x, y, z) => {
-    // trilinear interpolation of the density grid at a world position (outside the grid = rock)
-    const fx = (x - lo[0]) / voxel;
-    const fy = (y - lo[1]) / voxel;
-    const fz = (z - lo[2]) / voxel;
-    const i = Math.floor(fx);
-    const j = Math.floor(fy);
-    const k = Math.floor(fz);
-    if (i < 0 || j < 0 || k < 0 || i >= nx - 1 || j >= ny - 1 || k >= nz - 1) return 1;
-    const tx = fx - i;
-    const ty = fy - j;
-    const tz = fz - k;
-    const at = (a, b, c) => field[a + nx * (b + ny * c)];
-    const lerp = (a, b, t) => a + (b - a) * t;
-    const x00 = lerp(at(i, j, k), at(i + 1, j, k), tx);
-    const x10 = lerp(at(i, j + 1, k), at(i + 1, j + 1, k), tx);
-    const x01 = lerp(at(i, j, k + 1), at(i + 1, j, k + 1), tx);
-    const x11 = lerp(at(i, j + 1, k + 1), at(i + 1, j + 1, k + 1), tx);
-    return lerp(lerp(x00, x10, ty), lerp(x01, x11, ty), tz);
-  };
-  const x0 = Math.floor(lo[0]);
-  const z0 = Math.floor(lo[2]);
-  const w = Math.ceil(lo[0] + (nx - 1) * voxel) - x0 + 1;
-  const h = Math.ceil(lo[2] + (nz - 1) * voxel) - z0 + 1;
-  const open = new Uint8Array(w * h);
-  let any = false;
-  for (let j = 0; j < h; j++) {
-    for (let i = 0; i < w; i++) {
-      const x = x0 + i;
-      const z = z0 + j;
-      // The terrain triangles around this point span the heights between it and its neighbours (on a steep face
-      // several meters): open if the cave reaches the surface anywhere in that range (half way to each
-      // neighbour), not only at the point itself. Otherwise a mouth in a steep face stays covered except for
-      // a thin strip, and single points left standing inside a mouth become floating terrain pieces.
-      const g = groundAt(x, z);
-      let lo = g;
-      let hi = g;
-      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const gn = groundAt(x + dx, z + dz);
-        lo = Math.min(lo, (g + gn) / 2);
-        hi = Math.max(hi, (g + gn) / 2);
-      }
-      for (let y = lo - 0.25; y <= hi - 0.25 + 1e-3; y += 0.5) {
-        if (sample(x, y, z) < 0) {
-          open[j * w + i] = 1;
-          any = true;
-          break;
-        }
-      }
-    }
-  }
-  if (!any) return null;
-  const data = new Uint8Array(w * h);
-  for (let j = 1; j < h - 1; j++) {
-    for (let i = 1; i < w - 1; i++) {
-      const o = j * w + i;
-      if (open[o] && open[o - 1] && open[o + 1] && open[o - w] && open[o + w]) data[o] = 255;
-    }
-  }
-  return { x0, z0, w, h, data };
-}
-
-/**
- * Per vertex: which terrain textures the cave uses there (the region above it, from the terrain
- * generator: areas only, `underground` textures, e.g. grass -> dirt). Written into the layers
- * attribute (bytes 16..19 of each vertex).
- * @param {import('../../engine/io/mesh.js').MeshData} mesh
- * @param {(xz: Float32Array) => Promise<Uint32Array>} regionsAt
- */
-async function addRegionLayers(mesh, regionsAt) {
-  const n = mesh.vertexCount;
-  const f = new Float32Array(mesh.vertexData.buffer, mesh.vertexData.byteOffset, n * 6);
-  const xz = new Float32Array(n * 2);
-  for (let v = 0; v < n; v++) {
-    xz[v * 2] = f[v * 6];
-    xz[v * 2 + 1] = f[v * 6 + 2];
-  }
-  const regions = await regionsAt(xz);
-  const words = new Uint32Array(mesh.vertexData.buffer, mesh.vertexData.byteOffset, n * 6);
-  for (let v = 0; v < n; v++) words[v * 6 + 4] = regions[v]; // little-endian: bytes A, B, weight, 0
-}
-
-/**
- * Keep only used vertices; interleave position (3 floats) + normal (4 signed bytes) + texture layers
- * (4 bytes, see addRegionLayers) + baked light (4 bytes, see bakeVertices) = 24 bytes per vertex.
- * @returns {import('../../engine/io/mesh.js').MeshData}
- */
-function packMesh(positions, normals, indices) {
-  const remap = new Int32Array(positions.length / 3).fill(-1);
-  let n = 0;
-  for (const v of indices) if (remap[v] < 0) remap[v] = n++;
+export function packCaves(caves, regions) {
+  let vertexCount = 0;
+  for (const c of caves) vertexCount += c.positions.length / 3;
   const stride = 24;
-  const data = new ArrayBuffer(n * stride);
+  const data = new ArrayBuffer(vertexCount * stride);
   const f = new Float32Array(data);
   const b = new Int8Array(data);
+  const u8 = new Uint8Array(data);
+  const words = new Uint32Array(data);
+  const indices = [];
+  const info = [];
   const lo = [Infinity, Infinity, Infinity];
   const hi = [-Infinity, -Infinity, -Infinity];
-  for (let v = 0; v < remap.length; v++) {
-    const o = remap[v];
-    if (o < 0) continue;
+  let base = 0;
+  for (const cave of caves) {
+    const n = cave.positions.length / 3;
+    const clo = [Infinity, Infinity, Infinity];
+    const chi = [-Infinity, -Infinity, -Infinity];
+    for (let v = 0; v < n; v++) {
+      const o = base + v;
+      for (let k = 0; k < 3; k++) {
+        const p = cave.positions[v * 3 + k];
+        f[o * 6 + k] = p;
+        clo[k] = Math.min(clo[k], p);
+        chi[k] = Math.max(chi[k], p);
+      }
+      const nx = cave.normals[v * 3];
+      const ny = cave.normals[v * 3 + 1];
+      const nz = cave.normals[v * 3 + 2];
+      const len = Math.hypot(nx, ny, nz) || 1;
+      b[o * stride + 12] = Math.round((nx / len) * 127);
+      b[o * stride + 13] = Math.round((ny / len) * 127);
+      b[o * stride + 14] = Math.round((nz / len) * 127);
+      words[o * 6 + 4] = regions[o] & 0xffffff;
+      u8[o * stride + 19] = Math.round(cave.rim[v] * 255);
+      u8[o * stride + 23] = 255; // baked light: none until Build Lighting
+    }
     for (let k = 0; k < 3; k++) {
-      const p = positions[v * 3 + k];
-      f[o * 6 + k] = p;
-      lo[k] = Math.min(lo[k], p);
-      hi[k] = Math.max(hi[k], p);
-      b[o * stride + 12 + k] = Math.round(normals[v * 3 + k] * 127);
+      lo[k] = Math.min(lo[k], clo[k]);
+      hi[k] = Math.max(hi[k], chi[k]);
+    }
+    // triangles by part, each part in Z order
+    const byPart = new Map();
+    const idx = cave.indices;
+    const sx = 1023 / Math.max(chi[0] - clo[0], 1e-6);
+    const sy = 1023 / Math.max(chi[1] - clo[1], 1e-6);
+    const sz = 1023 / Math.max(chi[2] - clo[2], 1e-6);
+    for (let t = 0; t < idx.length; t += 3) {
+      const p = cave.part[idx[t]];
+      let list = byPart.get(p);
+      if (!list) byPart.set(p, (list = []));
+      let cx = 0;
+      let cy = 0;
+      let cz = 0;
+      for (let k = 0; k < 3; k++) {
+        cx += cave.positions[idx[t + k] * 3];
+        cy += cave.positions[idx[t + k] * 3 + 1];
+        cz += cave.positions[idx[t + k] * 3 + 2];
+      }
+      const key = (spread(Math.round((cx / 3 - clo[0]) * sx)) | (spread(Math.round((cy / 3 - clo[1]) * sy)) << 1) | (spread(Math.round((cz / 3 - clo[2]) * sz)) << 2)) >>> 0;
+      list.push({ t, key });
+    }
+    const firstCluster = indices.length / (CLUSTER_TRIANGLES * 3);
+    for (const p of [...byPart.keys()].sort((x, y) => x - y)) {
+      const list = byPart.get(p).sort((x, y) => x.key - y.key || x.t - y.t);
+      for (const { t } of list) indices.push(base + idx[t], base + idx[t + 1], base + idx[t + 2]);
+      const pad = (CLUSTER_TRIANGLES - (list.length % CLUSTER_TRIANGLES)) % CLUSTER_TRIANGLES;
+      const v = base + idx[list[list.length - 1].t];
+      for (let k = 0; k < pad; k++) indices.push(v, v, v); // empty triangles: nothing is drawn
+    }
+    const clusterCount = indices.length / (CLUSTER_TRIANGLES * 3) - firstCluster;
+    info.push({ id: cave.id, firstCluster, clusterCount, bounds: [...clo, ...chi].map((x) => Math.round(x * 100) / 100) });
+    base += n;
+  }
+  return {
+    mesh: {
+      vertexCount,
+      vertexStride: stride,
+      attributes: [
+        { semantic: Semantic.position, format: /** @type {const} */ ('float32x3'), offset: 0 },
+        { semantic: Semantic.normal, format: /** @type {const} */ ('snorm8x4'), offset: 12 },
+        { semantic: Semantic.layers, format: /** @type {const} */ ('uint8x4'), offset: 16 },
+        { semantic: Semantic.localLight, format: /** @type {const} */ ('unorm8x4'), offset: 20 },
+      ],
+      vertexData: new Uint8Array(data),
+      indices: Uint32Array.from(indices),
+      bounds: /** @type {[number, number, number, number, number, number]} */ ([...lo, ...hi]),
+    },
+    caves: info,
+  };
+}
+
+/**
+ * The hole tiles of all caves merged (a tile two caves share keeps the lower value) and encoded as bytes:
+ * value = round(clamp(mask, -1, 1) * 127.5 + 127.5), so < 127.5 = hole.
+ * @param {CaveResult[]} caves
+ * @returns {{ tiles: number[][], data: Uint8Array }}
+ */
+export function packHoles(caves) {
+  const merged = new Map();
+  for (const c of caves) {
+    for (const t of c.holeTiles) {
+      const key = `${t.i},${t.j}`;
+      const have = merged.get(key);
+      if (!have) merged.set(key, { i: t.i, j: t.j, data: t.data.slice() });
+      else for (let k = 0; k < t.data.length; k++) have.data[k] = Math.min(have.data[k], t.data[k]);
     }
   }
-  const out = n > 65535 ? new Uint32Array(indices.length) : new Uint16Array(indices.length);
-  indices.forEach((v, i) => (out[i] = remap[v]));
-  return {
-    vertexCount: n,
-    vertexStride: stride,
-    attributes: [
-      { semantic: Semantic.position, format: /** @type {const} */ ('float32x3'), offset: 0 },
-      { semantic: Semantic.normal, format: /** @type {const} */ ('snorm8x4'), offset: 12 },
-      { semantic: Semantic.layers, format: /** @type {const} */ ('uint8x4'), offset: 16 }, // filled by addRegionLayers
-      { semantic: Semantic.localLight, format: /** @type {const} */ ('unorm8x4'), offset: 20 }, // filled by bakeVertices
-    ],
-    vertexData: new Uint8Array(data),
-    indices: out,
-    bounds: /** @type {[number, number, number, number, number, number]} */ ([...lo, ...hi]),
-  };
+  const list = [...merged.values()].sort((a, b) => a.j - b.j || a.i - b.i);
+  const per = HOLE_SAMPLES * HOLE_SAMPLES;
+  const data = new Uint8Array(list.length * per);
+  list.forEach((t, n) => {
+    for (let k = 0; k < per; k++) data[n * per + k] = Math.round(Math.min(1, Math.max(-1, t.data[k])) * 127.5 + 127.5);
+  });
+  return { tiles: list.map((t) => [t.i, t.j]), data };
 }

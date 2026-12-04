@@ -5,7 +5,7 @@ import { encodeMesh, parseMesh, Semantic } from '../engine/io/mesh.js';
 import { emptyManifest, isStale, recipeHash, recordAsset } from '../engine/io/manifest.js';
 import { validateTerrainTypes, validateTextures, validateWorld } from '../gen/recipes/validate.js';
 
-const readJson = (p) => JSON.parse(readFileSync(new URL(`../content/recipes/${p}`, import.meta.url), 'utf8'));
+const readJson = (p) => JSON.parse(readFileSync(new URL(`../templates/default/recipes/${p}`, import.meta.url), 'utf8'));
 
 describe('grid', () => {
   it('round-trips heights through u16 with a range', () => {
@@ -60,7 +60,7 @@ describe('manifest', () => {
   });
 });
 
-describe('recipes in content/', () => {
+describe('recipes of the new-project template', () => {
   const lib = readJson('textures.json');
   const tt = readJson('terrain-types.json');
   const world = readJson('world.json');
@@ -75,9 +75,10 @@ describe('recipes in content/', () => {
 
   it('catches broken references and crossing polygons', () => {
     const bad = structuredClone(world);
-    bad.areas[1].type = 'lava';
-    bad.areas[2].polygon = [[0, 0], [100, 100], [100, 0], [0, 100]]; // bow tie
-    bad.caves[0].tunnels.push({ from: 'hall', to: 'nowhere', r: 2 });
+    const area = (id) => ({ id, type: 'grass', edge: 10, polygon: [[100, 100], [300, 100], [300, 300], [100, 300]], heights: [[200, 200, 50]] });
+    bad.areas.push({ ...area('a1'), type: 'lava' });
+    bad.areas.push({ ...area('a2'), polygon: [[0, 0], [100, 100], [100, 0], [0, 100]] }); // bow tie
+    bad.caves.push({ id: 'c1', seed: 1, nodes: [{ id: 'hall', p: [500, 40, 500], r: 6 }], tunnels: [{ from: 'hall', to: 'nowhere' }] });
     const r = validateWorld(bad, tt);
     expect(r.errors.some((e) => e.includes('unknown terrain type "lava"'))).toBe(true);
     expect(r.errors.some((e) => e.includes('cross'))).toBe(true);

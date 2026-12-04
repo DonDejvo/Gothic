@@ -1,18 +1,17 @@
 {
-  "name": "gothic-demo",
+  "name": "gothic-engine",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite --host",
     "build": "vite build",
-    "build:all": "vite build --mode all",
-    "preview": "vite preview --host",
-    "test": "node scripts/vitest.js run",
-    "make:test-world": "node scripts/make-test-world.js"
+    "start": "node server/main.js",
+    "test": "node scripts/vitest.js run"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "0.21.0",
-    "gl-matrix": "^3.4.4"
+    "gl-matrix": "^3.4.4",
+    "ktx2-encoder": "0.6.0"
   },
   "devDependencies": {
     "@vitejs/plugin-basic-ssl": "^2.3.0",

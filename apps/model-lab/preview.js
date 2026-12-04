@@ -36,11 +36,13 @@ export class ModelPreview {
     this.ground = null; // { mesh, shading }
     this.items = []; // { mesh, shading, sphere, impostorSphere }
     this.showImpostors = false;
+    /** the engine shell sets this: no rendering while another tool's tab is shown */
+    this.isActive = () => true;
     this.pool = null;
     this.lists = null; // per shading variant: { start, count } in `visible`; impostors: { start, count }
-    this.models = device.createBuffer({ size: MAX_ITEMS * MODEL_FLOATS * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-    this.instances = device.createBuffer({ size: MAX_ITEMS * 32, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-    this.listInfo = device.createBuffer({ size: 4 * SLOT, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.models = device.createBuffer({ label: 'model lab models', size: MAX_ITEMS * MODEL_FLOATS * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    this.instances = device.createBuffer({ label: 'model lab instances', size: MAX_ITEMS * 32, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    this.listInfo = device.createBuffer({ label: 'model lab draw lists', size: 4 * SLOT, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.visible = null;
     this.drawGroup = null;
     this.depth = null;
@@ -50,7 +52,7 @@ export class ModelPreview {
     this.showCollider = true;
     const lineModule = createShaderModule(device, 'debugLines.wgsl');
     this.lineLayout = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } }] });
-    this.lineColor = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.lineColor = device.createBuffer({ label: 'model lab line color', size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     device.queue.writeBuffer(this.lineColor, 0, new Float32Array([1, 0.55, 0.1, 1]));
     this.lineGroup = device.createBindGroup({ layout: this.lineLayout, entries: [{ binding: 0, resource: { buffer: this.lineColor } }] });
     this.linePipeline = device.createRenderPipeline({
@@ -69,7 +71,7 @@ export class ModelPreview {
     });
     canvas.addEventListener('pointermove', (e) => {
       if (!this.drag) return;
-      this.orbit.yaw = this.drag.yaw - (e.clientX - this.drag.x) * 0.008;
+      this.orbit.yaw = this.drag.yaw + (e.clientX - this.drag.x) * 0.008;
       this.orbit.pitch = Math.max(-0.2, Math.min(1.45, this.drag.pitch + (e.clientY - this.drag.y) * 0.006));
     });
     canvas.addEventListener('pointerup', () => (this.drag = null));
@@ -79,7 +81,7 @@ export class ModelPreview {
     }, { passive: false });
 
     const loop = (now) => {
-      this.render(now / 1000);
+      if (this.isActive()) this.render(now / 1000); // not while another tool is shown
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
@@ -127,7 +129,7 @@ export class ModelPreview {
     this.lineVertex = null;
     this.lineCount = all.length / 3;
     if (!all.length) return;
-    this.lineVertex = this.device.createBuffer({ size: all.length * 4, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+    this.lineVertex = this.device.createBuffer({ label: 'model lab collider lines', size: all.length * 4, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
     this.device.queue.writeBuffer(this.lineVertex, 0, new Float32Array(all));
   }
 
@@ -162,7 +164,7 @@ export class ModelPreview {
     for (let i = 1; i <= this.items.length; i++) entries.push(i);
     this.lists.push(impostors);
     this.visible?.destroy();
-    this.visible = device.createBuffer({ size: Math.max(16, entries.length * 4), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    this.visible = device.createBuffer({ label: 'model lab visible clusters', size: Math.max(16, entries.length * 4), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
     device.queue.writeBuffer(this.visible, 0, Uint32Array.from(entries));
     const slots = new Uint32Array(SLOT); // 4 slots of 256 bytes
     this.lists.forEach((l, k) => (slots[(k * SLOT) / 4] = l.start));
@@ -188,14 +190,15 @@ export class ModelPreview {
     const { device } = this;
     this.impostorTextures?.albedo.destroy();
     this.impostorTextures?.normal.destroy();
-    const make = () =>
+    const make = (label) =>
       device.createTexture({
+        label,
         size: [IMPOSTOR_WIDTH, IMPOSTOR_HEIGHT, atlases.length],
         format: 'rgba8unorm',
         mipLevelCount: mipCount(IMPOSTOR_WIDTH),
         usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.COPY_DST,
       });
-    const t = { albedo: make(), normal: make() };
+    const t = { albedo: make('model lab impostor albedo'), normal: make('model lab impostor normal') };
     atlases.forEach((a, i) => {
       device.queue.writeTexture({ texture: t.albedo, origin: [0, 0, i] }, a.color, { bytesPerRow: IMPOSTOR_WIDTH * 4 }, [IMPOSTOR_WIDTH, IMPOSTOR_HEIGHT]);
       device.queue.writeTexture({ texture: t.normal, origin: [0, 0, i] }, a.normal, { bytesPerRow: IMPOSTOR_WIDTH * 4 }, [IMPOSTOR_WIDTH, IMPOSTOR_HEIGHT]);
@@ -225,7 +228,7 @@ export class ModelPreview {
     }
     if (!this.depth || this.depth.width !== w || this.depth.height !== h) {
       this.depth?.destroy();
-      this.depth = this.device.createTexture({ size: [w, h], format: DEPTH_FORMAT, usage: GPUTextureUsage.RENDER_ATTACHMENT });
+      this.depth = this.device.createTexture({ label: 'model lab depth', size: [w, h], format: DEPTH_FORMAT, usage: GPUTextureUsage.RENDER_ATTACHMENT });
     }
     const o = this.orbit;
     const cam = this.camera;

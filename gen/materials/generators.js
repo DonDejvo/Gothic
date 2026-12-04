@@ -115,24 +115,25 @@ export class TextureGenerator {
     const params = resolveParams(entry.generator, entry.params);
     const pipeline = this.pipelineFor(entry.generator);
 
-    const cfg = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    const cfg = device.createBuffer({ label: 'texture lab config', size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     device.queue.writeBuffer(cfg, 0, new Uint32Array([size, params.seed >>> 0, 0, 0]));
     const packed = new Float32Array(16);
     packed.set(GENERATORS[entry.generator].pack(params));
-    const paramBuf = device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    const paramBuf = device.createBuffer({ label: 'texture lab params', size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     device.queue.writeBuffer(paramBuf, 0, packed);
-    const surface = device.createBuffer({ size: size * size * 16, usage: GPUBufferUsage.STORAGE });
-    const rough = device.createBuffer({ size: size * size * 4, usage: GPUBufferUsage.STORAGE });
+    const surface = device.createBuffer({ label: 'texture lab surface', size: size * size * 16, usage: GPUBufferUsage.STORAGE });
+    const rough = device.createBuffer({ label: 'texture lab roughness', size: size * size * 4, usage: GPUBufferUsage.STORAGE });
     const withAlpha = ALPHA_GENERATORS.has(entry.generator);
-    const alpha = device.createBuffer({ size: withAlpha ? size * size * 4 : 16, usage: GPUBufferUsage.STORAGE });
+    const alpha = device.createBuffer({ label: 'texture lab alpha', size: withAlpha ? size * size * 4 : 16, usage: GPUBufferUsage.STORAGE });
 
     const fin = new ArrayBuffer(16);
     new Uint32Array(fin, 0, 2).set([size, withAlpha ? 1 : 0]);
     new Float32Array(fin, 8, 2).set([params.bumpiness, AO_AMOUNT]);
-    const finBuf = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    const finBuf = device.createBuffer({ label: 'texture lab finish params', size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     device.queue.writeBuffer(finBuf, 0, fin);
 
-    const out = reuse && reuse.size === size ? reuse : { size, a: this.makeTexture(size, 'A'), b: this.makeTexture(size, 'B') };
+    if (reuse && reuse.size !== size) (reuse.a.destroy(), reuse.b.destroy()); // the old size is not used again
+    const out = reuse && reuse.size === size ? reuse : { size, a: this.makeTexture(size, `${entry.id} albedo + height`), b: this.makeTexture(size, `${entry.id} normal + roughness + AO`) };
 
     const encoder = device.createCommandEncoder();
     const pass = encoder.beginComputePass();
@@ -180,7 +181,7 @@ export class TextureGenerator {
 
   makeTexture(size, label) {
     return this.device.createTexture({
-      label: `generated ${label}`,
+      label: `texture lab: ${label}`,
       size: [size, size],
       format: 'rgba8unorm',
       usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC,
@@ -201,7 +202,7 @@ export class TextureGenerator {
     const { device } = this;
     const rowBytes = size * 4;
     const stride = Math.ceil(rowBytes / 256) * 256; // copies need rows aligned to 256 bytes
-    const buffer = device.createBuffer({ size: stride * size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    const buffer = device.createBuffer({ label: 'texture lab readback', size: stride * size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
     const encoder = device.createCommandEncoder();
     encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: stride }, [size, size]);
     device.queue.submit([encoder.finish()]);

@@ -1,14 +1,32 @@
 # Content formats
 
-Everything the tools read and write. Two kinds of files:
+Everything the engine's tools read and write. The data lives in a **project**, not in the engine repository.
 
-- **Recipes** (`content/recipes/*.json`): what you edit. Parameters, polygons, height points, cave graphs.
-  The source of truth. Small, human-readable, committed to git.
-- **Assets** (`content/assets/...`): what the generators produce from recipes and the game loads.
-  Binary data, images, meshes. Also committed (the game build must not need the tools).
+## 0. Project folder
 
-The dev server serves `content/` at the site root: `content/assets/world/heightmap.json`
-is fetched as `/assets/world/heightmap.json`.
+A project is a folder anywhere on disk (local ones are kept in the engine's git-ignored `projects/`):
+
+```
+my-world/
+  project.json        { "format": "gothic-project", "version": 1, "name": "My World" }
+  recipes/            what you edit (sections 1-3): textures.json, terrain-types.json, models.json, world.json
+  assets/             what the tools generate and the game loads (sections 4-6), + manifest.json
+```
+
+- **Recipes** (`recipes/*.json`): parameters, polygons, height points, cave graphs. The source of truth.
+  Small, human-readable.
+- **Assets** (`assets/...`): what the generators produce from recipes. Binary data, images, meshes.
+
+File > New Project copies the engine's `templates/default/` (starter texture, terrain-type and model
+libraries + a one-area world) and writes `project.json`. The engine backend (`server/api.js`) has one project
+open at a time and serves it at the site root: `assets/world/heightmap.json` is fetched as
+`/assets/world/heightmap.json`, a recipe as `/recipes/world.json`; tools write with `POST /api/save?path=...`.
+
+### Engine state (not part of any project)
+
+`.engine/state.json` in the engine folder (git-ignored, per computer): the open project, recent projects, the
+last tool, the graphics settings (`engine/game/settings.js` GRAPHICS_FIELDS) and each tool's small view state
+(`tools.<tool>`, e.g. the world editor's map position). Game settings (time of day, walk / fly) are not stored.
 
 ## Common rules
 
@@ -61,6 +79,13 @@ Exported per texture (in `assets/textures/`), both 8-bit RGBA PNG, `size` x `siz
   the up component is `sqrt(1 - R² - G²)`), B = roughness, A = ambient occlusion.
   Laid on the terrain, +u = +x (east) and +v = +z (south).
 
+Compressed twins (what the game loads): `<id>.albedo.ktx2` + `<id>.normal.ktx2`, KTX2 files with Basis Universal
+UASTC data (zstd-packed, all mipmaps, pixels taken as plain numbers: no sRGB flag), written next to the PNGs by the same
+export (`gen/ktx2.js`). The game transcodes them at load to the compressed GPU format the device reads (ASTC 4x4,
+BC7 or ETC2 RGBA, 1 byte per texel; `engine/gpu/ktx2.js`); a texture array uses them only if every layer has both
+`.ktx2` files of the right size, else the PNGs (uncompressed). The same holds for impostor atlases
+(`<variant>.impostor.color.ktx2` / `.normal.ktx2`). The PNGs stay for the tools and as the fallback.
+
 Cards (`card` generator): A of the albedo = coverage (0 = transparent, cut out with an alpha test) instead of height.
 
 Apart from cards, the alpha channels hold data, not transparency. PNGs are written with exact bytes (not through a
@@ -102,7 +127,7 @@ more textures from the library and adds its own small-scale height detail.
 | `variationScale` | Size in meters of the patches of that noise pattern (30 = patches roughly 30 m across). |
 | `detail.amplitude` | Height of the small bumps added on top of the interpolated height, in meters. Rock: large; path: ~0. |
 | `detail.scale` | Size of those bumps in meters. |
-| `caveScatter` | (Top level, next to `types`.) Objects on the cave meshes: `[{ "model": "mushroom_cave", "density": 40, "scale": [0.7, 1.5], "surface": "floor" }]`. `surface` = `floor` (triangles facing up) or `ceiling` (facing down; models hang from their origin, e.g. `roots`), density per 1000 m² of that surface. See `gen/scatter/caveScatter.js`. |
+| `caveScatter` | (Top level, next to `types`.) Objects on the cave meshes: `[{ "model": "mushroom_cave", "density": 40, "scale": [0.7, 1.5], "surface": "floor" }]`. `surface` = `floor` (triangles facing up) or `ceiling` (facing down; models hang from their origin, e.g. `roots`), density per 1000 m² of that surface. Placed on the cave mesh by Build Geometry (`gen/scatter/caveScatter.js`), never on the strip at an opening (the terrain's own rules cover that ground). |
 | `scatter` | Optional. Objects placed on this type by "Build Geometry": `[{ "model": "pine", "density": 8, "scale": [0.7, 1.3], "maxSlope": 35 }]`. `model` = a model group (entry id in `recipes/models.json`, e.g. `pine` = all its variants; each placed object gets one variant, picked by hash) or a single variant id, `density` = objects per 1000 m², `scale` = random range, `maxSlope` = degrees. Jittered grid (one candidate per cell), skipped on paths/rivers and outside areas of this type; see `gen/scatter/scatter.js`. |
 | `slope` | On every terrain type, slopes steeper than `fromDeg` fade into `texture`, fully at `toDeg`. Cliffs get rock automatically. |
 
@@ -217,14 +242,11 @@ A cave is a graph: chambers connected by tunnels. Caves have no textures of thei
   "id": "cave_hill",
   "seed": 7,
   "nodes": [
-    { "id": "entry", "p": [600, 70, 800], "r": 4 },
-    { "id": "hall",  "p": [650, 60, 820], "r": 9, "floor": 0.7 }
+    { "id": "hall", "p": [650, 60, 820], "r": 9 },
+    { "id": "mouth", "p": [610, 84, 800], "r": 3 }
   ],
   "tunnels": [
-    { "from": "entry", "to": "hall", "r": 3, "via": [[625, 64, 805]] }
-  ],
-  "entrances": [
-    { "node": "entry", "at": [575, 800], "r": 3 }
+    { "from": "hall", "to": "mouth", "via": [[625, 72, 805]] }
   ],
   "roughness": { "amplitude": 0.8, "scale": 3 }
 }
@@ -234,23 +256,34 @@ A cave is a graph: chambers connected by tunnels. Caves have no textures of thei
 |---|---|
 | `nodes[].p` | Chamber center `[x, y, z]`, `y` = absolute height in meters. |
 | `nodes[].r` | Chamber radius in meters. |
-| `nodes[].floor` | Optional 0..1. How much the chamber bottom is flattened into a walkable floor. |
-| `tunnels[]` | Connects two nodes. `r` = tunnel radius. `via` = optional bend points `[x, y, z]`. |
-| `entrances[]` | A tunnel from `node` up to the terrain surface at `at` = `[x, z]`, radius `r`. The terrain gets a hole there. |
+| `tunnels[]` | Connects two chambers. `via` = optional bend points `[x, y, z]`. The radius runs from the `from` chamber's radius to the `to` chamber's (by length). |
 | `roughness` | Noise applied to the walls: `amplitude` in meters, `scale` = size of bumps in meters. |
 
-How a cave becomes a mesh (`gen/caves/`, world editor: "Build Geometry"):
-1. Shapes: each chamber = sphere (bottom cut flat by `floor`: 0 round, 1 cut at 40 % of the radius
-   below the center); each tunnel = tubes through `via`; each entrance = a tube from its chamber to
-   3 m above the ground at `at`. Joined with a smooth minimum (1.5 m), plus `roughness` noise.
-2. Density field on a 0.5 m grid (GPU): negative = air. Air exists only below the ground, except
-   inside entrance tubes: so an entrance opens wherever its tube meets the surface (a vertical shaft
-   gives a round hole, a tube running into a hillside a mouth on the slope), and a chamber that
-   reaches the surface gets a ceiling at ground level instead of an opening.
-3. Surface nets (CPU) -> triangles, normals pointing into the air; cut exactly at the ground surface.
-4. Hole mask: terrain points (1 m) where the field is air just below the surface, shrunk by 1 m.
+Entrances are not listed: a tunnel whose center line crosses the ground IS an entrance. Chambers above the ground are
+not built; they only lead a tunnel out of the ground.
+
+How caves are built (`gen/caves/caveGenerator.js`, world editor: "Build Geometry"; all caves -> ONE mesh):
+1. Shapes (`caveShapes`): a sphere per chamber, a tube per tunnel piece (between bend points), both cut flat 0.6 x
+   radius below the center / axis (a floor to walk on). Joined with a smooth minimum (1.5 m), plus `roughness` noise
+   = the cave distance (< 0 inside the cave). Walls and ceilings (not floors: found by comparing the distance 1.5 m
+   lower; weight walls 0.7, ceilings 1): noise in three sizes, stretched vertically, all scaled by the local radius r:
+   lumps (spacing 0.7 r, amplitude 0.3 r), rock ribs (0.25 r, 0.11 r), bumps (0.1 r, 0.035 r): natural caves.
+   Walls go both ways (wider in places); ceilings only come down (never higher: no breaking up through the ground).
+2. Rock field on a 1 m grid (GPU, `gen/caves/shaders/caveField.wgsl`): rock = below the ground AND outside the
+   cave, the edge where they meet rounded over 2 m (`FILLET`): the ground bends smoothly into each opening. Nothing is
+   built above the ground: a tunnel crossing the ground IS an entrance; chambers above the ground do nothing.
+3. Surface nets (CPU, `gen/caves/surfaceNets.js`) -> triangles facing the air (decided per grid edge, each 4-point
+   patch split along the diagonal that does not fold).
+4. Cut: keep the cave walls, the fillet and a 60 cm strip (`BAND`, 2 cm under the terrain, + a 0.6 m skirt hanging down from its outer edge, both sides) of plain terrain around each opening; a vertex is
+   kept if the cave distance at it OR the terrain's hole mask at its x, z says "opening", so the mesh is always there
+   where the terrain drops pixels. The strip and the plain-terrain part are moved onto the full-detail terrain along
+   their normals and get rim weight 1 (the game moves them onto the terrain as drawn at its current detail level).
+5. Hole mask (GPU): the cave distance at the ground minus the fillet, 0.25 m apart, in 32 m tiles (see `world/caves.json`).
+6. Triangles tagged with their part (nearest chamber / tunnel), grouped per part into 64-triangle clusters (the game
+   culls each cluster; a part's last cluster is filled with empty triangles).
+Scattered objects within 1 m of an opening and ground foliage inside one are left out.
 The mesh depends on the terrain, so the terrain and all caves are always built together ("Build Geometry").
-Design tip: keep chambers several meters below the ground; let only entrance tubes reach the surface.
+Older recipes with `entrances`, tunnel `r` or chamber `floor` are converted when the world editor loads them.
 
 ### 3.4 Lights (static, baked)
 
@@ -353,7 +386,7 @@ World grids:
 | File | Size | Type | Content |
 |---|---|---|---|
 | `world/heightmap` | 2049² @ 1 m | `u16`, 1 channel, range | Terrain height. |
-| `world/splat` | 1025² @ 2 m | `u8`, 4 channels | R = texture layer A, G = texture layer B, B = blend weight of B (0..255), A = unused (0; cave holes are in `world/caves.json`). |
+| `world/splat` | 1025² @ 2 m | `u8`, 4 channels | R = texture layer A, G = texture layer B, B = blend weight of B (0..255), A = unused (0; cave openings are in `world/caves.json`). |
 | `world/normals` | 2049² @ 1 m | `i8`, 2 channels | Normal x, z (y reconstructed). |
 | `world/horizon` | 1025² @ 2 m | `u8`, 8 or 16 channels | Horizon angle per direction (later, lighting). |
 
@@ -424,10 +457,13 @@ position float32x3 + normal snorm8x4 + uv float32x2 + extra uint8x4 = (texture l
 wind weight 0..255, ambient occlusion 0..255, flags: 1 = alpha-tested card, 2 = triplanar). Triplanar vertices
 (rocks) don't need uvs: uv.x = texture repeats per meter.
 
-Cave meshes (`caves/<id>.mesh`): vertex = position float32x3 (world space) + normal snorm8x4 +
-texture layers uint8x4 (A, B, weight of B, 0) + baked light unorm8x4 (sqrt-encoded rgb, see below) = 24 bytes; 16- or 32-bit indices. Triangles face the
-air (seen from inside the cave). The layers are the terrain textures of the AREA above each vertex
-(paths and rivers are surface-only), using each type's `underground` textures.
+Cave mesh (`world/caves.mesh`, all caves): vertex = position float32x3 (world space) + normal snorm8x4 +
+layers uint8x4 (texture A, texture B, weight of B, rim weight 0..255) + baked light unorm8x4 (sqrt-encoded rgb, Build
+Lighting) = 24 bytes; 32-bit indices, 64 triangles (192 indices) per cluster. Triangles face the air (seen from inside
+the cave, and from outside through an opening). The textures are the terrain textures of the AREA above each vertex
+(paths and rivers are surface-only), using each type's `underground` textures. Rim weight: how much the vertex follows
+the terrain as drawn (1 = the strip of terrain kept around an opening; fading to 0 within 1.5 m into the opening);
+there the cave shader also uses the terrain's own look.
 
 
 Ground foliage (since Build Geometry with `terrain@6` + foliage rules): every layer has `"foliage": [{ "card": 0, "density": 3, "height": [0.35, 0.7] }]`
@@ -478,8 +514,9 @@ Recipe input hashed per variant: generator, params (with its seed), impostorFrom
 ### `world/objects.json` + `world/objects.bin`
 
 8 floats per object: x, y, z, yaw (radians), scale, model index, darkness (0 = daylight, toward 1 = deep in a
-cave: no sun / sky light, see `gen/scatter/caveScatter.js`), 0. Objects on the surface come from the terrain types'
-`scatter` rules, objects in caves from terrain-types.json `caveScatter` (floor: mushrooms, stones; ceiling: roots).
+cave: no sun / sky light = 1 - exp(-depth below the terrain / 3 m)), 0. Objects on the surface come from the terrain
+types' `scatter` rules (not within 1 m of a cave opening), objects in caves from terrain-types.json `caveScatter`
+(floor: mushrooms, stones; ceiling: roots).
 
 Placed objects, written by "Build Geometry" (scatter rules; hand-placed objects later).
 ```json
@@ -490,31 +527,31 @@ scale, model index (into `models`), 0, 0. The game builds the BVH from these at 
 
 ### `world/caves.json`
 
-Written by the world editor (Build Geometry; Build Lighting rewrites the meshes' baked light); the game reads only this file and the meshes.
+Written by the world editor (Build Geometry; Build Lighting rewrites the mesh's baked light); the game reads this file,
+the mesh and the hole mask.
 
 ```json
 {
   "format": "gothic-caves",
-  "version": 1,
-  "layers": { "slope": 15, "slopeFrom": 38, "slopeTo": 50 },
-  "caves": [
-    {
-      "id": "cave_hill",
-      "mesh": "caves/cave_hill.mesh",
-      "bounds": [572.8, 35.5, 795.9, 706.0, 72.0, 886.1],
-      "hole": { "x0": 560, "z0": 783, "w": 150, "h": 106, "data": "<base64>" }
-    }
-  ]
+  "version": 2,
+  "mesh": "world/caves.mesh",
+  "layers": { "slope": 12, "slopeFrom": 38, "slopeTo": 50 },
+  "clusterTriangles": 64,
+  "caves": [{ "id": "cave_hill", "firstCluster": 0, "clusterCount": 1754, "bounds": [889.1, 50.0, 867.6, 1075.1, 94.2, 956.1] }],
+  "holes": { "file": "world/caveHoles.bin", "tileSize": 32, "samples": 129, "tiles": [[33, 16], [33, 17]] }
 }
 ```
 
 | Field | Meaning |
 |---|---|
+| `mesh` | All caves in one mesh (see the cave mesh vertex above). `null` when there are no caves. |
 | `layers` | The terrain's slope rule for cave walls: `slope` = texture layer of `terrain-types.json → slope.texture`, plus its angles. Cave surfaces use the region textures stored in their vertices (floors); steeper surfaces (walls, ceilings) fade into the slope texture, like steep terrain. |
-| `bounds` | Mesh box: min x, y, z, max x, y, z. Inside it (x/z) the debug camera may go below the ground. |
-| `hole` | Terrain hole mask patch: `w` x `h` bytes (base64), one per meter, rows along +z, starting at world `x0`, `z0`. 255 = no terrain (cave open to the sky), 0 = terrain. `null` if the cave has no opening. |
+| `caves[]` | Per cave: its clusters (`firstCluster`, `clusterCount`) and its box (min x, y, z, max x, y, z). Inside a box (x/z) the fly camera may go below the ground. |
+| `holes` | The openings in the terrain. `caveHoles.bin` = per tile in `tiles` ([i, j] = the 32 m tile at x = 32 i, z = 32 j) `samples` x `samples` bytes, rows along +z, 0.25 m apart (the border samples are the same in both neighbors); value = round(clamp(mask, -1, 1) x 127.5 + 127.5), mask = meters to the opening's edge (cave distance at the ground minus the fillet), < 0 = opening. The terrain shader drops its pixels where the bilinear mask < 0 (only squares over such a tile use the pipeline that can drop pixels); physics cuts the terrain triangles along it (64 m chunks with an opening become triangle meshes). |
 
-A cave whose mesh file is missing is skipped by the game, including its hole.
+The game: `engine/render/cavePass.js` + `cave.wgsl` (vertex pulling, clusters, the rim follows the drawn terrain) and
+`caveCull.wgsl` (two-phase culling: last frame's visible clusters are drawn with the terrain, the Hi-Z pyramid is built,
+then every cluster is tested; the newly visible ones are drawn right away).
 
 ### `world/player.json`
 

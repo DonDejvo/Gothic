@@ -1,7 +1,6 @@
-// Model lab: edit the model recipes (content/recipes/models.json), preview them live in 3D with the
-// game's shader, generate the textures they need, export meshes for the game.
+// Model lab: edit the project's model recipes (recipes/models.json), preview them live in 3D with the
+// game's shader, generate the textures they need, export meshes for the game. Mounted by the engine shell.
 
-import { initGpu, GpuUnsupportedError } from '@engine/gpu/device.js';
 import { emptyManifest, recipeHash } from '@engine/io/manifest.js';
 import { loadTerrainSurface } from '@engine/render/terrainSurface.js';
 import { TextureGenerator } from '@gen/materials/generators.js';
@@ -16,10 +15,16 @@ import { inline } from '@gen/recipes/format.js';
 import { h } from '@ui/dom.js';
 import { loadJson, loadJsonOr, saveFile } from '@ui/files.js';
 import { ModelPreview } from './preview.js';
-import { bindSaveShortcut } from '@ui/shortcuts.js';
+import viewHtml from './view.html?raw';
+import '../texture-lab/style.css';
+import './style.css';
 import { selectAllRow } from '@ui/selectAll.js';
 
-const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
+/** @type {HTMLElement} */
+let root;
+/** @type {import('../engine/main.js').ToolContext} */
+let ctx;
+const $ = (id) => /** @type {HTMLElement} */ (root.querySelector(`#${id}`));
 const GROUND_TEXTURE = 'forest_dirt';
 
 const state = {
@@ -40,14 +45,26 @@ const state = {
 /** @type {TextureGenerator} */ let texGen;
 /** @type {ImpostorBaker} */ let baker;
 
-main().catch((err) => {
-  console.error(err);
-  $('fatal').hidden = false;
-  $('fatal').textContent = err instanceof GpuUnsupportedError ? err.message : `Error: ${err.message}\n\nThe tools need the dev server: npm run dev`;
-});
-
-async function main() {
-  const gpu = await initGpu(document.createElement('canvas'));
+/**
+ * @param {HTMLElement} el
+ * @param {import('../engine/main.js').ToolContext} context
+ */
+export async function mount(el, context) {
+  root = el;
+  ctx = context;
+  root.classList.add('lab');
+  root.innerHTML = viewHtml;
+  // windows in a dock layout (the engine remembers it; engine windows open below the main window)
+  ctx.createDock($('dock'), [
+    { id: 'list', title: 'Models', el: $('list'), cell: 'left', visible: true },
+    { id: 'preview', title: 'Preview', el: $('preview-window'), cell: 'main', visible: true },
+    { id: 'params', title: 'Parameters', el: $('params'), cell: 'right', visible: true },
+  ], [
+    { id: 'c-left', size: 0.22, rows: [{ id: 'left', size: 1 }] },
+    { id: 'c-main', size: 0.53, rows: [{ id: 'main', size: 1 }] },
+    { id: 'c-right', size: 0.25, rows: [{ id: 'right', size: 1 }] },
+  ]);
+  const gpu = ctx.gpu;
   [state.recipe, state.lib, state.manifest, state.index] = await Promise.all([
     loadJson('/recipes/models.json'),
     loadJson('/recipes/textures.json'),
@@ -55,14 +72,20 @@ async function main() {
     loadJsonOr('/assets/models/models.json', { models: [] }),
   ]);
   state.savedHash = recipeHash(state.recipe);
-  state.current = state.recipe.models[0]?.id ?? '';
+  const remembered = ctx.uiState.current;
+  state.current = state.recipe.models.some((m) => m.id === remembered) ? remembered : (state.recipe.models[0]?.id ?? '');
   texGen = new TextureGenerator(gpu.device);
   baker = new ImpostorBaker(gpu.device);
   preview = new ModelPreview(gpu.device, /** @type {HTMLCanvasElement} */ ($('preview')));
   Object.assign(globalThis, { lab: { state, preview } });
   setupBar();
+  preview.isActive = ctx.isActive;
   await refreshTextures();
   renderAll(true);
+  return {
+    save: saveRecipe,
+    isModified: () => recipeHash(state.recipe) !== state.savedHash,
+  };
 }
 
 const entryById = (id) => state.recipe.models.find((m) => m.id === id);
@@ -78,9 +101,13 @@ async function refreshTextures(force = false) {
   const info = objectTexturesJson(state.recipe, state.lib);
   const ground = state.lib.textures.find((t) => t.id === GROUND_TEXTURE);
   info.layers.push({ id: GROUND_TEXTURE, color: ground?.params?.baseColor ?? '#5a4630', albedo: `textures/${GROUND_TEXTURE}.albedo.png`, normal: `textures/${GROUND_TEXTURE}.normal.png` });
-  const surface = await loadTerrainSurface(preview.device, { ...info, maxLayers: 256 });
+  const surface = await loadTerrainSurface(preview.device, { ...info, maxLayers: 256, name: 'model lab textures' });
+  const old = state.surface;
   state.surface = surface; // object texture layers first (same numbers as in the meshes), ground last
   preview.setTextures(surface, info.layers.length - 1);
+  // the previous arrays are no longer bound anywhere (a reload made new ones): free them
+  old?.albedo.destroy();
+  old?.normal.destroy();
 }
 
 function textureStatus(id) {
@@ -170,6 +197,7 @@ function renderList() {
 
 function select(id) {
   state.current = id;
+  ctx.saveUiState({ current: id });
   state.variant = 0;
   renderAll(true);
 }
@@ -330,8 +358,6 @@ function changed() {
 // ---------------------------------------------------------------- bar
 
 function setupBar() {
-  bindSaveShortcut($('save'));
-  $('save').onclick = () => run(saveRecipe);
   $('textures').onclick = () => run(generateTextures);
   $('export').onclick = () => run(exportSelected);
 }
@@ -361,7 +387,7 @@ async function saveRecipe() {
   await saveFile('recipes/models.json', formatModelsJson(state.recipe));
   state.savedHash = recipeHash(state.recipe);
   updateSaved();
-  setStatus('Saved content/recipes/models.json.');
+  setStatus('Saved recipes/models.json.');
 }
 
 async function exportSelected() {
@@ -377,7 +403,7 @@ async function exportSelected() {
   await saveFile('assets/manifest.json', JSON.stringify(manifest, null, 2) + '\n');
   state.manifest = manifest;
   renderAll();
-  setStatus(`Exported ${ids.length} model variant(s) to content/assets/models/. Run Build Geometry in the world editor to place them.`);
+  setStatus(`Exported ${ids.length} model variant(s) to assets/models/. Run Build Geometry in the world editor to place them.`);
 }
 
 // ---------------------------------------------------------------- status
@@ -390,9 +416,7 @@ function renderAll(reframe = false) {
 }
 
 function updateSaved() {
-  const unsaved = recipeHash(state.recipe) !== state.savedHash;
-  $('save').classList.toggle('primary', unsaved);
-  $('save').textContent = unsaved ? 'Save*' : 'Save';
+  ctx.modifiedChanged();
 }
 
 function setStatus(text, error = false) {

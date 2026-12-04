@@ -49,7 +49,7 @@ export class TerrainQuadtree {
     this.maxY = [];
     this.buildMinMax(heightmap);
 
-    this.stats = { visited: 0, culled: 0, count: 0 };
+    this.stats = { visited: 0, culled: 0, tooFar: 0, count: 0 };
   }
 
   /** Leaves: scan their samples. Every other level: combine the 4 children. */
@@ -103,11 +103,14 @@ export class TerrainQuadtree {
    * @param {number} planeCount
    * @param {number} lodFactor      split when distance < size * lodFactor
    * @param {Float32Array} out      4 floats per square: x, z, size, packed level + edges (see packSquareInfo)
+   * @param {number} [maxDistance]  render distance: squares farther than this (closest point) are skipped
    * @returns {number} squares written
    */
-  select(cameraPos, planes, planeCount, lodFactor, out) {
+  select(cameraPos, planes, planeCount, lodFactor, out, maxDistance = Infinity) {
     this.stats.visited = 0;
     this.stats.culled = 0;
+    this.stats.tooFar = 0;
+    this._maxDist = maxDistance;
     this.stats.count = 0;
     this._cam = cameraPos;
     this._planes = planes;
@@ -178,6 +181,10 @@ export class TerrainQuadtree {
     const dy = Math.max(minY - c[1], 0, c[1] - maxY);
     const dz = Math.max(z - c[2], 0, c[2] - (z + size));
     const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (dist > this._maxDist) {
+      this.stats.tooFar++;
+      return;
+    }
 
     if (level < this.levelCount - 1 && dist < size * this._lod) {
       const ci = i * 2;

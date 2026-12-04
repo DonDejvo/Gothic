@@ -1,10 +1,13 @@
-// Cave scatter: objects on the cave meshes (mushrooms and stones on floors, roots hanging from ceilings), from
+// Cave scatter: objects on the cave mesh (mushrooms and stones on floors, roots hanging from ceilings), from
 // terrain-types.json `caveScatter` rules: [{ model, density (per 1000 m² of floor or ceiling), scale, surface }].
-// Runs in Build Geometry right after the caves are built; the objects go into world/objects.bin with the others.
+// Runs in Build Geometry right after the caves are built (gen/caves/caveGenerator.js); the objects go into
+// world/objects.bin with the others.
 //
-// Every triangle of a cave mesh that faces up (floor: normal.y > 0.7) or down (ceiling: normal.y < -0.7) gets
+// Every cave triangle that faces up (floor: normal.y > 0.7) or down (ceiling: normal.y < -0.7) gets
 // area x density / 1000 objects on average: the whole part, and one more with a probability of the fraction left
 // (a hash of the triangle, so the same cave always gets the same objects), at a hashed spot inside the triangle.
+// Triangles at an opening (rim weight > 0: the strip of terrain and the bend into the cave) get nothing: that is
+// ground the terrain's own scatter rules cover, and those vertices move with the terrain's detail level.
 //
 // Darkness: objects deep underground get no sun or sky light, like the cave walls (cave.wgsl): daylight =
 // exp(-depth below the terrain surface / 3 m). Stored per object as darkness = 1 - daylight (objects.bin float 6).
@@ -12,13 +15,14 @@
 import { hash2 } from '../../engine/math/rng.js';
 import { OBJECT_FLOATS } from './scatter.js';
 
-export const CAVE_SCATTER_GENERATOR = 'cave-scatter@1';
+export const CAVE_SCATTER_GENERATOR = 'cave-scatter@2'; // 2: on the new cave mesh, nothing at openings
 
 /** Same falloff as engine/shaders/cave.wgsl: daylight at `depth` meters below the terrain surface. */
 export const caveDaylight = (depth) => Math.exp(-Math.max(0, depth) / 3);
 
 /**
- * @param {{ id: string, mesh: import('../../engine/io/mesh.js').MeshData }[]} caves  cave meshes, world space
+ * @param {{ positions: ArrayLike<number>, indices: ArrayLike<number>, rim: ArrayLike<number> }[]} caves  cave meshes
+ *   (gen/caves/caveGenerator.js CaveResult), world space, triangles facing the air
  * @param {any[]} rules  terrain-types.json caveScatter
  * @param {{ id: string, group?: string }[]} models  exported model variants (index = model index in objects.bin)
  * @param {(x: number, z: number) => number} groundAt  terrain height
@@ -36,23 +40,23 @@ export function scatterCaves(caves, rules, models, groundAt, seed) {
   });
   const out = [];
   const perModel = {};
-  caves.forEach(({ mesh }, ci) => {
-    const stride = mesh.vertexStride;
-    const f = new Float32Array(mesh.vertexData.buffer, mesh.vertexData.byteOffset, (mesh.vertexCount * stride) / 4);
-    const fpv = stride / 4;
-    const P = (v) => [f[v * fpv], f[v * fpv + 1], f[v * fpv + 2]];
-    const idx = mesh.indices;
+  caves.forEach((cave, ci) => {
+    const pos = cave.positions;
+    const P = (v) => [pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]];
+    const idx = cave.indices;
     for (let t = 0; t < idx.length / 3; t++) {
-      const a = P(idx[t * 3]);
-      const b = P(idx[t * 3 + 1]);
-      const c = P(idx[t * 3 + 2]);
+      const [ia, ib, ic] = [idx[t * 3], idx[t * 3 + 1], idx[t * 3 + 2]];
+      if (cave.rim[ia] > 0 || cave.rim[ib] > 0 || cave.rim[ic] > 0) continue; // at an opening
+      const a = P(ia);
+      const b = P(ib);
+      const c = P(ic);
       const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
       const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
       const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
       const len = Math.hypot(nx, ny, nz);
       if (len < 1e-9) continue;
       const area = len / 2;
-      // cave triangles face into the air (cave.wgsl draws them from inside): +y = floor, -y = ceiling
+      // cave triangles face into the air: +y = floor, -y = ceiling
       const up = ny / len;
       const surface = up > 0.7 ? 'floor' : up < -0.7 ? 'ceiling' : null;
       if (!surface) continue;

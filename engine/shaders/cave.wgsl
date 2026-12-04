@@ -3,42 +3,40 @@
 #include "common/fog.wgsl"
 #include "common/color.wgsl"
 #include "common/lighting.wgsl"
+#include "common/terrainGround.wgsl"
 
-// Cave meshes (world-space positions, normals pointing into the air).
+// Caves (engine/render/cavePass.js): one mesh for all caves, drawn in clusters of 64 triangles. Each instance =
+// one visible cluster (from the cull pass, caveCull.wgsl); the vertex shader reads its vertex itself.
 //
-// Textures come from the terrain above, with the terrain's own rules:
-//  - the region textures: stored per vertex at generation time = the terrain textures of the AREA
-//    above (paths/rivers don't count underground), using each type's `underground` textures
-//    (grass -> dirt); projected from the top (floors);
-//  - the slope rule: surfaces steeper than the terrain's slope limit (walls, ceilings) fade into the
-//    slope texture, projected from all three directions ("triplanar") so nothing stretches.
-// Normal maps are applied the same way (top projection for the region, triplanar for the slope).
-// Lighting: the shared shade() (common/lighting.wgsl); daylight fades with depth below the surface,
-// baked light of static lights comes from the vertices.
+// Vertex (24 bytes = 6 u32): position (3 floats), normal (snorm8 x 3), layers (texture A, texture B, weight of B,
+// rim weight), baked light (sqrt-encoded rgb).
+//
+// Opening: vertices with a rim weight (the strip of terrain kept around an opening and the start of the bend into
+// the cave) are moved by rimWeight x (terrain height as DRAWN right now - full-detail height), so the edge lies on
+// the terrain at whatever detail level its square is drawn. There they also take the terrain's look (same textures,
+// normal, light map), so where cave and terrain overlap you can't tell them apart.
+//
+// Textures elsewhere come from the terrain above, with the terrain's own rules:
+//  - the region textures stored per vertex = the textures of the AREA above, with each type's `underground`
+//    textures (grass -> dirt); projected from the top (floors);
+//  - the slope rule: surfaces steeper than the terrain's slope limit (walls, ceilings) fade into the slope texture,
+//    projected from all three directions ("triplanar") so nothing stretches.
+// Lighting: the shared shade(); daylight fades with depth below the surface.
 
-@group(1) @binding(0) var heightTex: texture_2d<f32>;
-@group(1) @binding(1) var albedoTex: texture_2d_array<f32>;
-@group(1) @binding(2) var surfaceSampler: sampler;
-@group(1) @binding(3) var<uniform> cave: CaveInfo;
-@group(1) @binding(4) var normalTex: texture_2d_array<f32>;
+@group(2) @binding(0) var<storage, read> vertices: array<u32>;
+@group(2) @binding(1) var<storage, read> indices: array<u32>;
+@group(2) @binding(2) var<storage, read> list: array<u32>;      // visible clusters (this draw's list)
+@group(2) @binding(3) var<storage, read> tileSquares: array<vec4f>; // per hole tile: the terrain square drawn there (size 0 = none)
+@group(2) @binding(4) var<uniform> cave: CaveInfo;
 
 struct CaveInfo {
-  tileMeters: f32,   // one texture repeat covers this many meters
-  pad: f32,
   slopeFrom: f32,    // degrees: slope texture starts here...
   slopeTo: f32,      // ...and fully covers from here
   slopeLayer: u32,   // texture layer of the slope texture
-  pad0: u32,
-  pad1: u32,
-  pad2: u32,
+  pad: u32,
 }
 
-struct VsIn {
-  @location(0) position: vec3f,
-  @location(1) normal: vec4f,
-  @location(2) layers: vec4<u32>, // texture layer A, layer B, weight of B (0..255)
-  @location(3) baked: vec4f,      // baked light, sqrt-encoded
-}
+const CLUSTER_VERTICES = 192u; // 64 triangles
 
 struct VsOut {
   @builtin(position) clip: vec4f,
@@ -48,23 +46,44 @@ struct VsOut {
   @location(2) @interpolate(flat) layers: vec2<u32>,
   @location(3) weightB: f32,
   @location(4) baked: vec3f,
+  @location(5) rim: f32,
+  // debug grid: (1,0,0), (0,1,0), (0,0,1) at the triangle's 3 corners; one component is 0 along each edge
+  @location(6) bary: vec3f,
 }
 
 @vertex
-fn vs(input: VsIn) -> VsOut {
+fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VsOut {
+  let cluster = list[ii];
+  let v = indices[cluster * CLUSTER_VERTICES + vi] * 6u;
+  var p = vec3f(bitcast<f32>(vertices[v]), bitcast<f32>(vertices[v + 1u]), bitcast<f32>(vertices[v + 2u]));
+  let n = unpack4x8snorm(vertices[v + 3u]).xyz;
+  let layers = vertices[v + 4u];
+  let rim = f32(layers >> 24u) / 255.0;
+  if (rim > 0.0) {
+    let page = holePage(p.xz);
+    if (page != 0u) {
+      let sq = tileSquares[page - 1u];
+      if (sq.z > 0.0) {
+        p.y += rim * (drawnHeight(sq, p.xz) - heightTriangle(p.xz));
+      }
+    }
+  }
   var o: VsOut;
-  o.world = input.position;
-  o.normal = input.normal.xyz;
-  o.layers = input.layers.xy;
-  o.weightB = f32(input.layers.z) / 255.0;
-  o.baked = decodeBaked(input.baked.rgb);
-  o.clip = frame.viewProj * vec4f(input.position, 1.0);
+  o.world = p;
+  o.normal = n;
+  o.layers = vec2<u32>(layers & 255u, (layers >> 8u) & 255u);
+  o.weightB = f32((layers >> 16u) & 255u) / 255.0;
+  o.baked = decodeBaked(unpack4x8unorm(vertices[v + 5u]).rgb);
+  o.rim = rim;
+  // each triangle = 3 consecutive vertex runs (no index buffer): vi % 3 is the corner
+  let corner = vi % 3u;
+  o.bary = vec3f(f32(corner == 0u), f32(corner == 1u), f32(corner == 2u));
+  o.clip = frame.viewProj * vec4f(p, 1.0);
   return o;
 }
 
 fn groundAt(xz: vec2f) -> f32 {
-  let maxT = vec2<i32>(textureDimensions(heightTex)) - vec2<i32>(1);
-  return textureLoad(heightTex, clamp(vec2<i32>(round(xz)), vec2<i32>(0), maxT), 0).r;
+  return heightAt(vec2<i32>(round(xz)));
 }
 
 // normal map texel -> its x/y tilt (z is implied)
@@ -76,7 +95,14 @@ fn tilt(t: vec4f) -> vec2f {
 fn fs(input: VsOut) -> @location(0) vec4f {
   let n = normalize(input.normal);
   let xz = input.world.xz;
-  let p = input.world / cave.tileMeters;
+  let p = input.world / surface.tileMeters;
+  // derivatives for the terrain look (taken here, in uniform control flow; used inside the branch below)
+  let uvDx = dpdx(p.xz);
+  let uvDy = dpdy(p.xz);
+  // debug grid: triangle edges ~1 pixel wide (fwidth = how much bary changes per pixel)
+  let bw = max(fwidth(input.bary), vec3f(1e-4));
+  let be = input.bary / bw;
+  let edgeLine = 1.0 - clamp(min(be.x, min(be.y, be.z)), 0.0, 1.0);
 
   // ---- region textures (top projection)
   let la = min(input.layers.x, 31u);
@@ -109,14 +135,36 @@ fn fs(input: VsOut) -> @location(0) vec4f {
   let tR = tilt(regionN);
   let slopeDetail = vec3f(0.0, tX.y, tX.x) * w.x + vec3f(tY.x, 0.0, tY.y) * w.y + vec3f(tZ.x, tZ.y, 0.0) * w.z;
   let regionDetail = vec3f(tR.x, 0.0, tR.y);
-  let nw = normalize(n + mix(regionDetail, slopeDetail, steep));
-  let ao = mix(regionN.a, nX.a * w.x + nY.a * w.y + nZ.a * w.z, steep);
+  var nw = normalize(n + mix(regionDetail, slopeDetail, steep));
+  var ao = mix(regionN.a, nX.a * w.x + nY.a * w.y + nZ.a * w.z, steep);
+  if (frame.debug.z > 0.5) {
+    // debug: region colors only
+    albedo = pow(mix(surface.colors[la].rgb, surface.colors[lb].rgb, input.weightB), vec3f(2.2));
+    nw = n;
+    ao = 1.0;
+  }
 
-  // how far below the surface we are: daylight fades within a few meters of the entrance
+  // how far below the surface we are: daylight fades within a few meters of the opening
   let depth = max(groundAt(xz) - input.world.y, 0.0);
-  let daylight = exp(-depth / 3.0);
+  var daylight = exp(-depth / 3.0);
+  var baked = input.baked;
 
-  var color = shade(albedo, nw, ao, input.world, daylight, input.baked);
-  color = mix(color, applyFog(color, input.world), daylight);
+  // ---- at the opening: the terrain's own look (the strip under the terrain's hole edge must match it exactly)
+  if (input.rim > 0.001) {
+    let g = groundLook(xz, uvDx, uvDy);
+    let r = smoothstep(0.0, 1.0, input.rim);
+    albedo = mix(albedo, g.albedo, r);
+    nw = normalize(mix(nw, g.normal, r));
+    ao = mix(ao, g.ao, r);
+    daylight = mix(daylight, 1.0, r);
+    baked = mix(baked, bakedAt(xz), r);
+  }
+
+  var color = shade(albedo, nw, ao, input.world, daylight, baked);
+  // fog only where daylight reaches (deep inside: none), but always toward the render distance
+  color = mix(color, applyFog(color, input.world), max(daylight, renderEdge(length(input.world - frame.camPos.xyz))));
+  if (frame.debug.y > 0.5) {
+    color = withGrid(color, edgeLine);
+  }
   return vec4f(toDisplay(color), 1.0);
 }

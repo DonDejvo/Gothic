@@ -13,8 +13,8 @@ export const store = {
   textures: /** @type {any} */ (null),
 
   /**
-   * What is selected. part = a piece of the object (vertex, height point, cave node, entrance).
-   * @type {null | { kind: 'area' | 'line' | 'cave' | 'light' | 'player' | 'empty' | 'collection', id: string, part?: { type: 'vertex' | 'height' | 'node' | 'entrance', index: number } }}
+   * What is selected. part = a piece of the object (vertex, height point, cave node).
+   * @type {null | { kind: 'area' | 'line' | 'cave' | 'light' | 'player' | 'empty' | 'collection', id: string, part?: { type: 'vertex' | 'height' | 'node', index: number } }}
    */
   selection: null,
 
@@ -152,5 +152,5 @@ function fixSelection() {
 }
 
 export function partArray(obj, type) {
-  return { vertex: obj.polygon ?? obj.points, height: obj.heights, node: obj.nodes, entrance: obj.entrances }[type];
+  return { vertex: obj.polygon ?? obj.points, height: obj.heights, node: obj.nodes }[type];
 }

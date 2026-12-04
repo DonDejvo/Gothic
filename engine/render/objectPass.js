@@ -110,12 +110,13 @@ export class ObjectPass {
     this.candidateCount = 0;
     /** debug numbers, refreshed a few times per second */
     this.stats = { candidates: 0, visible: 0, perLevel: [0, 0], clusters: 0, drawn: 0 };
-    this.settings = { occlusion: true, lodScale: 1, showBvh: false, showObjectBoxes: false };
+    /** lodScale multiplies every model's impostor distance; maxDistance = objects farther away are not drawn */
+    this.settings = { occlusion: true, lodScale: 1, maxDistance: 1e9, showBvh: false, showObjectBoxes: false };
     this.bvhDebug = { boxes: new Float32Array(MAX_DEBUG_NODES * 8), count: 0 };
 
     const cullModule = createShaderModule(device, 'objectCull.wgsl');
     this.cullPipeline = device.createComputePipeline({ label: 'object cull', layout: 'auto', compute: { module: cullModule, entryPoint: 'cull' } });
-    this.cullParams = device.createBuffer({ label: 'cull params', size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.cullParams = device.createBuffer({ label: 'cull params', size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.frameGroup = device.createBindGroup({
       layout: this.cullPipeline.getBindGroupLayout(0),
       entries: [{ binding: 0, resource: { buffer: frame.buffer } }],
@@ -349,7 +350,7 @@ export class ObjectPass {
       ],
     });
     this.cullGroup = null; // needs the Hi-Z texture: made in cull()
-    this.readback = device.createBuffer({ size: this.argsTemplate.byteLength, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    this.readback = device.createBuffer({ label: 'object stats readback', size: this.argsTemplate.byteLength, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
   }
 
   /**
@@ -376,7 +377,8 @@ export class ObjectPass {
     if (!this.count || !this.bvh) return;
     const { device } = this;
     device.queue.writeBuffer(this.args, 0, this.argsTemplate); // instance counts back to 0
-    const p = new ArrayBuffer(48);
+    const p = new ArrayBuffer(64);
+    new Float32Array(p, 48, 1)[0] = this.settings.maxDistance;
     new Uint32Array(p, 0, 3).set([this.candidateCount, hiz.mipCount, this.settings.occlusion ? 1 : 0]);
     new Float32Array(p, 12, 3).set([this.settings.lodScale, width, height]);
     new Uint32Array(p, 24, 2).set([this.impostorBase, this.impostorDraw]);
@@ -400,7 +402,7 @@ export class ObjectPass {
       });
     }
     if (this.candidateCount) {
-      const pass = encoder.beginComputePass({ label: 'object cull' });
+      const pass = encoder.beginComputePass({ label: 'object cull', timestampWrites: this.timer?.writes('Object culling') });
       pass.setPipeline(this.cullPipeline);
       pass.setBindGroup(0, this.frameGroup);
       pass.setBindGroup(1, this.cullGroup);

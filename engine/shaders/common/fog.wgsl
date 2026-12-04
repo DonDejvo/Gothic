@@ -21,6 +21,13 @@ fn underwaterFog(color: vec3f, dist: f32) -> vec3f {
   return mix(color * vec3f(0.45, 0.75, 0.7), underwaterColor(), amount);
 }
 
+// 0 -> 1 over the last 30% of the render distance (graphics setting, frame.debug.w): things fade fully into the
+// fog before they stop being drawn.
+fn renderEdge(dist: f32) -> f32 {
+  let d = max(frame.debug.w, 1.0);
+  return smoothstep(0.7 * d, d, dist);
+}
+
 fn applyFog(color: vec3f, world: vec3f) -> vec3f {
   if (frame.water.x > 0.5) {
     return underwaterFog(color, length(world - frame.camPos.xyz));
@@ -34,7 +41,10 @@ fn applyFog(color: vec3f, world: vec3f) -> vec3f {
   if (abs(k) > 1e-3) {
     heightTerm *= (1.0 - exp(-k)) / k;
   }
-  let amount = clamp(1.0 - exp(-frame.fog.x * dist * heightTerm), 0.0, 1.0);
+  var amount = clamp(1.0 - exp(-frame.fog.x * dist * heightTerm), 0.0, 1.0);
+  // render distance (graphics setting): fade fully into the fog over its last 30%, so the end of the
+  // drawn terrain is never a hard edge
+  amount = max(amount, renderEdge(dist));
 
   // fog looking toward the sun is brighter and warmer
   let dir = toP / max(dist, 1e-4);

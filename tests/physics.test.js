@@ -17,9 +17,9 @@ const run = (c, seconds, wish = [0, 0], opts = {}, fps = 30) => {
 };
 let make;
 beforeAll(async () => {
-  make = async (hm, holes) => {
+  make = async (hm) => {
     const p = await createPhysics();
-    p.addTerrain(hm, holes);
+    p.addTerrain(hm);
     return p;
   };
 });
@@ -66,8 +66,8 @@ describe('physics (Rapier)', () => {
     expect(c.position[1]).toBeGreaterThan(y0 + 0.5);
   });
 
-  it('trees (capsule colliders) block, plants (no collider) do not; cave entrance holes are open', async () => {
-    const p = await make(heightmap(100, () => 0), [{ x0: 60, z0: 60, w: 6, h: 6, data: new Uint8Array(36).fill(255) }]);
+  it('trees (capsule colliders) block, plants (no collider) do not', async () => {
+    const p = await make(heightmap(100, () => 0));
     const tree = { collider: { shapes: [{ type: 'capsule', a: [0, 0, 0], b: [0, 8, 0], r: 0.4 }] } };
     const fern = { collider: { shapes: [] } };
     p.addObjects(new Float32Array([30, 0, 30, 0, 1, 0, 0, 0, 30, 0, 20, 0, 1, 1, 0, 0]), [tree, fern]);
@@ -79,8 +79,5 @@ describe('physics (Rapier)', () => {
     c.place([25, 0.1, 20]);
     run(c, 3, [1, 0]);
     expect(c.position[0]).toBeGreaterThan(36);
-    c.place([63, 0.5, 63]); // over the hole
-    run(c, 1);
-    expect(c.position[1]).toBeLessThan(-2);
   });
 });

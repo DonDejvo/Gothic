@@ -32,7 +32,8 @@ export class FoliagePass {
     this.enabled = true;
     this.radius = FOLIAGE_RADIUS;
     this.count = 0; // tufts drawn (debug, read back now and then)
-    this.cells = 0; // threads of the last placement (debug)
+    this.cells = 0; // world cells of the last placement (debug)
+    this.threads = 0; // compute invocations of the last placement (debug)
 
     const place = createShaderModule(device, 'foliagePlace.wgsl');
     this.placePipeline = device.createComputePipeline({ label: 'foliage place', layout: 'auto', compute: { module: place, entryPoint: 'place' } });
@@ -46,7 +47,7 @@ export class FoliagePass {
     this.rules = device.createBuffer({ label: 'foliage rules', size: MAX_LAYERS * RULES_PER_LAYER * RULE_FLOATS * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
     // shore map (world/shore.bin): until one is set, a 1 x 1 "no water anywhere"
     this.shoreTexture = device.createTexture({ label: 'shore map', size: [1, 1], format: 'r8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
-    this.readback = device.createBuffer({ size: 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    this.readback = device.createBuffer({ label: 'foliage count readback', size: 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
     this.readbackBusy = false;
     this.lastStats = 0;
 
@@ -101,7 +102,9 @@ export class FoliagePass {
         { binding: 4, resource: { buffer: this.args } },
         { binding: 5, resource: { buffer: this.params } },
         { binding: 6, resource: this.shoreTexture.createView() },
-        { binding: 7, resource: terrain.holeTexture.createView() }, // cave mouths: no foliage there
+        // cave openings: nothing grows inside them (the terrain is cut away there)
+        { binding: 7, resource: terrain.holePages.createView() },
+        { binding: 8, resource: terrain.holeAtlas.createView({ dimension: '2d-array' }) },
       ],
     });
   }
@@ -159,6 +162,7 @@ export class FoliagePass {
     const gx = x1 - x0;
     const gz = z1 - z0;
     this.cells = gx * gz;
+    this.threads = Math.ceil(gx / 8) * Math.ceil(gz / 8) * 64; // debug stats: compute invocations
     device.queue.writeBuffer(this.args, 0, new Uint32Array([30, 0, 0, 0])); // 30 vertices = 5 quads per tuft, count from 0
     if (!this.cells) {
       this.count = 0;
@@ -171,7 +175,7 @@ export class FoliagePass {
     new Uint32Array(p, 24, 2).set([gx, gz]);
     new Float32Array(p, 32, 3).set([Math.cos((MAX_SLOPE_DEG * Math.PI) / 180), FULL_DENSITY, BUDGET]);
     device.queue.writeBuffer(this.params, 0, p);
-    const pass = encoder.beginComputePass({ label: 'foliage place' });
+    const pass = encoder.beginComputePass({ label: 'foliage place', timestampWrites: this.timer?.writes('Foliage placement') });
     pass.setPipeline(this.placePipeline);
     pass.setBindGroup(0, this.frameGroup);
     pass.setBindGroup(1, this.placeGroup);
@@ -245,7 +249,7 @@ export class FoliagePass {
    * @returns {number} draw calls
    */
   draw(pass) {
-    if (!this.ready) return 0;
+    if (!this.ready || this.radius <= 0) return 0; // foliage distance 0 = none
     pass.setPipeline(this.pipeline);
     pass.setBindGroup(1, this.tuftGroup);
     pass.setBindGroup(2, /** @type {GPUBindGroup} */ (this.cardGroup));

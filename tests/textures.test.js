@@ -6,7 +6,7 @@ import { formatTexturesJson } from '../gen/recipes/format.js';
 import { recipeHash } from '../engine/io/manifest.js';
 import { createRng } from '../engine/math/rng.js';
 
-const lib = JSON.parse(readFileSync(new URL('../content/recipes/textures.json', import.meta.url), 'utf8'));
+const lib = JSON.parse(readFileSync(new URL('../templates/default/recipes/textures.json', import.meta.url), 'utf8'));
 
 describe('png', () => {
   it('round-trips exact RGBA bytes, including low alpha with bright color', async () => {

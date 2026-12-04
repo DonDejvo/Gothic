@@ -18,7 +18,10 @@ export class Heightmap {
   /** @param {{ header: import('../io/grid.js').GridHeader, data: ArrayLike<number> }} grid */
   static fromGrid(grid) {
     const h = grid.header;
-    return new Heightmap(h.width, h.height, h.spacing, gridToFloat32(grid));
+    const map = new Heightmap(h.width, h.height, h.spacing, gridToFloat32(grid));
+    /** the file's height range (u16 files): the GPU copy uses the same steps, so its heights match exactly */
+    map.range = h.type !== 'f32' ? h.range : undefined;
+    return map;
   }
 
   /** Height at sample (i, j), clamped to the edges. */
@@ -39,5 +42,25 @@ export class Heightmap {
     const a = this.at(i, j) + (this.at(i + 1, j) - this.at(i, j)) * tx;
     const b = this.at(i, j + 1) + (this.at(i + 1, j + 1) - this.at(i, j + 1)) * tx;
     return a + (b - a) * tz;
+  }
+
+  /**
+   * Height on the terrain exactly as it is drawn: the 1 m cell (i, j) is the triangles (i,j)(i,j+1)(i+1,j) and
+   * (i+1,j)(i,j+1)(i+1,j+1) (engine/render/terrainPass.js). Differs from sample() (bilinear) by meters on cliffs;
+   * whatever must meet the drawn terrain (cave rims) uses this.
+   */
+  sampleTriangle(x, z) {
+    const fx = x / this.spacing;
+    const fz = z / this.spacing;
+    const i = Math.floor(fx);
+    const j = Math.floor(fz);
+    const tx = fx - i;
+    const tz = fz - j;
+    if (tx + tz <= 1) {
+      const a = this.at(i, j);
+      return a + (this.at(i + 1, j) - a) * tx + (this.at(i, j + 1) - a) * tz;
+    }
+    const d = this.at(i + 1, j + 1);
+    return d + (this.at(i, j + 1) - d) * (1 - tx) + (this.at(i + 1, j) - d) * (1 - tz);
   }
 }

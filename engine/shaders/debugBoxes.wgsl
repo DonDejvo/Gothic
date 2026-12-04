@@ -7,7 +7,8 @@
 //              red = outside (rejected with everything below it)
 //   vsObjects: this frame's candidates (passed the frustum test), by what the GPU cull pass decided
 //              white = drawn as full mesh, blue = drawn as impostor, red = hidden behind terrain (Hi-Z)
-// Drawn without depth test, so boxes behind hills are visible too.
+// Drawn without depth test, so boxes behind hills are visible too. Only boxes whose center is within
+// frame.debugLines.x..y meters of the camera (debug panel setting), so the view stays readable.
 
 struct Box {
   lo: vec4f, // min xyz, w = result (nodes)
@@ -32,6 +33,10 @@ fn boxVertex(b: Box, vi: u32, color: vec3f) -> VsOut {
   let p = select(b.lo.xyz, b.hi.xyz, vec3<bool>((k & 1u) != 0u, (k & 2u) != 0u, (k & 4u) != 0u));
   var o: VsOut;
   o.clip = frame.viewProj * vec4f(p, 1.0);
+  let d = distance((b.lo.xyz + b.hi.xyz) * 0.5, frame.camPos.xyz);
+  if (d < frame.debugLines.x || d > frame.debugLines.y) {
+    o.clip = vec4f(2.0, 2.0, 2.0, 1.0); // outside the view: the line is clipped away
+  }
   o.color = color;
   return o;
 }

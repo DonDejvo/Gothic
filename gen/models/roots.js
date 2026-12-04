@@ -1,6 +1,6 @@
 // Roots hanging from a cave ceiling: a bundle of thin, wobbling strands growing down from the model origin
 // (= the point on the ceiling), some forking. The tops reach a little up into the rock, so where they enter
-// the ceiling is never visible. Placed on cave ceilings by the cave scatter rules (gen/scatter/caveScatter.js).
+// the ceiling is never visible. Meant for cave ceilings (cave scatter rules; caves are not built for now).
 
 import { createRng } from '../../engine/math/rng.js';
 import { MeshBuilder, tube, vec } from './meshBuilder.js';

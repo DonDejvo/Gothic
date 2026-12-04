@@ -8,7 +8,21 @@
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
-    <canvas id="view"></canvas>
+    <div id="stage"></div>
+    <div id="start" hidden>
+      <div class="start-box">
+        <h1>Gothic demo</h1>
+        <p id="project" class="start-project"></p>
+        <div class="start-head">
+          <h2>Graphics</h2>
+          <button id="reset" type="button">Reset to Defaults</button>
+        </div>
+        <div id="graphics"></div>
+      </div>
+      <div class="start-bar">
+        <button id="go" type="button" class="primary">▶ Start</button>
+      </div>
+    </div>
     <div id="message">Loading…</div>
     <script type="module" src="./main.js"></script>
   </body>

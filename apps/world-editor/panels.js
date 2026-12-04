@@ -13,7 +13,7 @@ import { LAKE_DEFAULTS, RIVER_DEFAULTS } from '@gen/water/water.js';
 const KINDS = [
   { kind: 'area', title: 'Area', hint: 'terrain type + height points; later ones are drawn on top' },
   { kind: 'line', title: 'Path / river', hint: 'a line on the terrain' },
-  { kind: 'cave', title: 'Cave', hint: 'click where the entrance should be' },
+  { kind: 'cave', title: 'Cave', hint: 'click where the first chamber should be' },
   { kind: 'light', title: 'Light', hint: 'static, baked' },
   { kind: 'player', title: 'Player start', hint: 'where the game (and ▶ Play) starts; only one' },
   { kind: 'empty', title: 'Empty', hint: 'just a position: parent things to it to move them together' },
@@ -156,7 +156,7 @@ function startAdd(kind, ctx) {
   if (parent) store.collapsed.delete(parent); // show the new child
   if (kind === 'area' || kind === 'line') {
     ctx.map.startDraw(kind, parent);
-    ctx.onStatus(`New ${TITLE[kind].toLowerCase()}${under}: click to place points. Enter, double-click or clicking the first point finishes. Esc cancels.`);
+    ctx.onStatus(`New ${TITLE[kind].toLowerCase()}${under}: click to place points. Enter or clicking the first point finishes. Esc cancels.`);
   } else if (kind === 'collection') {
     const id = uniqueId('collection');
     edit(() => listOf('collection').push({ id, ...(parent ? { parent } : {}) }));
@@ -386,7 +386,7 @@ function worldProps(ctx) {
         h('li', null, 'Move / rotate / scale: drag anywhere. X / Z lock an axis, Ctrl snaps, Esc cancels'),
         h('li', null, 'The ring with a cross is the pivot for rotate / scale: D (pivot tool) places it, C puts it back in the center'),
         h('li', null, 'A: select all, Alt+A or Esc: select none'),
-        h('li', null, 'Double-click an edge (select tool): insert a point. Delete: remove the selection'),
+        h('li', null, 'T (edge mode, an edge selected): insert a point on it, moving with the mouse; click / Enter keeps it, Esc cancels. Delete: remove the selection'),
         h('li', null, 'Area outlines and paths are smooth curves through their points. V (vertex mode): selected points become sharp corners, or smooth again'),
         h('li', null, 'Ctrl+Z / Ctrl+Y: undo / redo'),
       ),
@@ -543,7 +543,7 @@ function lineProps(l, ctx) {
     field('carve (m)', num(l.carve, (v) => edit(() => (l.carve = v)), { step: 0.1 }), 'how deep the line is sunk into the ground'),
     waterFields(l, 'line'),
     sharpField('line', l),
-    h('p', { class: 'dim' }, `${l.points.length} points. Double-click the line to add a point.`),
+    h('p', { class: 'dim' }, `${l.points.length} points. Edge mode (2), select a segment, T adds a point on it.`),
   ];
 }
 
@@ -551,7 +551,6 @@ function caveProps(c, ctx) {
   statusFn = ctx.onStatus;
   const sel = store.selection;
   const activeNode = sel?.part?.type === 'node' ? sel.part.index : -1;
-  const activeEntrance = sel?.part?.type === 'entrance' ? sel.part.index : -1;
   const nodeIds = c.nodes.map((n) => n.id);
   const nodeSelect = (value, onChange) =>
     h('select', { onchange: (e) => onChange(e.target.value) }, ...nodeIds.map((id) => h('option', { value: id, selected: id === value }, id)));
@@ -567,7 +566,6 @@ function caveProps(c, ctx) {
         if (t.from === n.id) t.from = v;
         if (t.to === n.id) t.to = v;
       }
-      for (const e of c.entrances ?? []) if (e.node === n.id) e.node = v;
       n.id = v;
     });
   };
@@ -582,7 +580,7 @@ function caveProps(c, ctx) {
     h(
       'table',
       { class: 'grid' },
-      h('tr', null, ...['id', 'x', 'y (height)', 'z', 'radius', 'floor', ''].map((t) => h('th', null, t))),
+      h('tr', null, ...['id', 'x', 'y (height)', 'z', 'radius', ''].map((t) => h('th', null, t))),
       ...c.nodes.map((n, k) =>
         h(
           'tr',
@@ -590,7 +588,6 @@ function caveProps(c, ctx) {
           h('td', null, text(n.id, (v) => renameNode(n, v))),
           ...[0, 1, 2].map((j) => h('td', null, num(n.p[j], (v) => edit(() => (n.p = n.p.map((x, q) => (q === j ? v : x)))), { step: j === 1 ? 0.5 : 1 }))),
           h('td', null, num(n.r, (v) => edit(() => (n.r = Math.max(0.5, v))), { step: 0.5 })),
-          h('td', null, num(n.floor ?? 0, (v) => edit(() => (v > 0 ? (n.floor = Math.min(1, v)) : delete n.floor)), { step: 0.1, min: 0, max: 1 })),
           h('td', null, h('button', { class: 'small', disabled: c.nodes.length <= 1, onclick: (e) => { e.stopPropagation(); select({ kind: 'cave', id: c.id, part: { type: 'node', index: k } }); deleteActive(ctx.onStatus); } }, '✕')),
         ),
       ),
@@ -599,44 +596,26 @@ function caveProps(c, ctx) {
       'div',
       { class: 'row-buttons' },
       h('button', { onclick: needNode('connect', 'Click another chamber to connect it to the selected one with a tunnel.') }, 'connect…'),
-      h('button', { onclick: needNode('addEntrance', 'Click on the map where the selected chamber should reach the surface.') }, '+ entrance'),
     ),
-    h('p', { class: 'dim' }, 'New chamber: select a chamber, press T and move the mouse (click places it, Esc cancels).'),
+    h('p', { class: 'dim' }, 'New chamber: vertex mode (3), select a chamber, T: it follows the mouse with a tunnel, click / Enter adds it. Or edge mode (2), select a tunnel, T: a chamber on the tunnel. Esc cancels.'),
 
     h('h3', null, 'Tunnels'),
     h(
       'table',
       { class: 'grid' },
-      h('tr', null, ...['from', 'to', 'radius', 'bends', ''].map((t) => h('th', null, t))),
+      h('tr', null, ...['from', 'to', 'bends', ''].map((t) => h('th', null, t))),
       ...(c.tunnels ?? []).map((t, k) =>
         h(
           'tr',
           null,
           h('td', null, nodeSelect(t.from, (v) => edit(() => (t.from = v)))),
           h('td', null, nodeSelect(t.to, (v) => edit(() => (t.to = v)))),
-          h('td', null, num(t.r, (v) => edit(() => (t.r = Math.max(0.5, v))), { step: 0.5 })),
           h('td', { class: 'dim' }, String(t.via?.length ?? 0)),
           h('td', null, h('button', { class: 'small', onclick: () => edit(() => c.tunnels.splice(k, 1)) }, '✕')),
         ),
       ),
     ),
 
-    h('h3', null, 'Entrances'),
-    h(
-      'table',
-      { class: 'grid' },
-      h('tr', null, ...['chamber', 'x', 'z', 'radius', ''].map((t) => h('th', null, t))),
-      ...(c.entrances ?? []).map((e, k) =>
-        h(
-          'tr',
-          { class: k === activeEntrance ? 'active' : '', onclick: (e) => !e.target.closest('input, select, button') && select({ kind: 'cave', id: c.id, part: { type: 'entrance', index: k } }) },
-          h('td', null, nodeSelect(e.node, (v) => edit(() => (e.node = v)))),
-          ...[0, 1].map((j) => h('td', null, num(e.at[j], (v) => edit(() => (e.at = e.at.map((x, q) => (q === j ? v : x))))))),
-          h('td', null, num(e.r, (v) => edit(() => (e.r = Math.max(0.5, v))), { step: 0.5 })),
-          h('td', null, h('button', { class: 'small', onclick: (ev) => { ev.stopPropagation(); edit(() => c.entrances.splice(k, 1)); } }, '✕')),
-        ),
-      ),
-    ),
-    h('p', { class: 'dim' }, 'Chamber height (y) is absolute, in meters. The mesh needs the terrain (entrance height, cut at the surface): Build Geometry (top bar) makes the mesh. Look at it with ▶ Play: fly into the entrance.'),
+    h('p', { class: 'dim' }, 'Chamber height (y) is absolute, in meters. A tunnel\'s radius runs from one chamber\'s to the other\'s. A tunnel that crosses the ground is an entrance: the cave is built from the chamber below the ground up to where the tunnel meets the ground (chambers above the ground are not built). Build Geometry (top bar) makes the mesh; ▶ Play to walk in.'),
   ];
 }

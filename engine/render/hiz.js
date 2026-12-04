@@ -28,7 +28,7 @@ export class HiZ {
         fragment: { module: dbg, entryPoint: 'fs', targets: [{ format: colorFormat }] },
         depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: false, depthCompare: 'always' },
       });
-      this.debugParams = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      this.debugParams = device.createBuffer({ label: 'hi-z debug params', size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     }
   }
 
@@ -109,7 +109,7 @@ export class HiZ {
   /** @param {GPUCommandEncoder} encoder */
   build(encoder) {
     for (const level of this.levels) {
-      const pass = encoder.beginComputePass({ label: 'hi-z' });
+      const pass = encoder.beginComputePass({ label: 'hi-z', timestampWrites: this.timer?.writes('Hi-Z pyramid') });
       pass.setPipeline(level.pipeline);
       pass.setBindGroup(0, level.bindGroup);
       pass.dispatchWorkgroups(Math.ceil(level.w / 8), Math.ceil(level.h / 8));

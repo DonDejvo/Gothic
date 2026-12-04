@@ -12,6 +12,7 @@
 //    then the thread writes (object << 12) | cluster for each. Farther -> the ONE impostor list (one entry per
 //    object, one draw for all impostors). The atomic adds are the instance counts of the indirect draws.
 //    The CPU never reads these counts (except the debug overlay, now and then).
+// Objects farther than maxDistance (graphics setting) are dropped before the occlusion test.
 //
 // args: 5 u32 per draw: 0..2 = mesh draws (drawIndirect: vertex count 192, instance count = clusters, 0, 0),
 //       3 = impostors (drawIndexedIndirect: 12 indices, instance count = objects, 0, 0, 0),
@@ -26,6 +27,7 @@ struct CullParams {
   impostorBase: u32,  // start of the one shared impostor list in `visible`
   impostorDraw: u32,  // its draw in `args` (3, after the 3 mesh draws)
   listBase: vec4<u32>, // start of each shading variant's cluster list in `visible`
+  maxDistance: f32,   // graphics setting "object render distance": farther objects are not drawn
 }
 
 const STATS_SLOT = 4u;
@@ -69,9 +71,12 @@ fn occluded(b: Box) -> bool {
   var t0: vec2u;
   var t1: vec2u;
   for (var tries = 0; tries < 2; tries++) {
+    // pixel -> texel: a level-l texel covers 2^(l+1) pixels (the last one also the leftover pixels: each level's
+    // size is rounded down). (uv x the level's size undercounted at the far edge and missed the last texel.)
     let dims = vec2f(textureDimensions(hiz, level));
-    t0 = vec2u(min(uv0 * dims, dims - 1.0));
-    t1 = vec2u(min(uv1 * dims, dims - 1.0));
+    let texelPx = f32(1u << u32(level + 1));
+    t0 = vec2u(min(floor(uv0 * prm.screen / texelPx), dims - 1.0));
+    t1 = vec2u(min(floor(uv1 * prm.screen / texelPx), dims - 1.0));
     if (all(t1 - t0 <= vec2u(1u)) || level == i32(prm.mipCount) - 1) {
       break;
     }
@@ -95,18 +100,19 @@ fn cull(@builtin(global_invocation_id) gid: vec3u) {
   let index = candidates[i];
   let inst = instances[index];
   let m = models[inst.model];
-  if (prm.occlusion != 0u && occluded(boxes[index])) {
+  let c = inst.pos + rotateYaw(m.sphere.xyz * inst.scale, inst.yaw); // for the render / impostor distance
+  let dist = distance(frame.camPos.xyz, c);
+  if (dist > prm.maxDistance || (prm.occlusion != 0u && occluded(boxes[index]))) {
     result[i] = 3u;
     return;
   }
-  let c = inst.pos + rotateYaw(m.sphere.xyz * inst.scale, inst.yaw); // for the impostor distance
-  let d = distance(frame.camPos.xyz, c) / prm.lodScale;
+  let d = dist / prm.lodScale;
   if (d < m.lodDistances.x) {
     result[i] = 1u;
     let slot = atomicAdd(&args[m.shading * 5u + 1u], m.clusterCount);
     let start = prm.listBase[m.shading] + slot;
-    for (var c = 0u; c < m.clusterCount; c++) {
-      visible[start + c] = (index << CLUSTER_BITS) | c;
+    for (var k = 0u; k < m.clusterCount; k++) {
+      visible[start + k] = (index << CLUSTER_BITS) | k;
     }
     atomicAdd(&args[STATS_SLOT * 5u], 1u);
   } else {

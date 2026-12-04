@@ -18,10 +18,12 @@ async function bytes(url) {
 
 /**
  * @param {GPUDevice} device
+ * @param {{ skipMips?: number, impostorSkipMips?: number }} [quality]  graphics "texture / impostor quality": top mip
+ *   levels left out of the object textures / impostor atlases
  * @returns {Promise<{ placed: Float32Array, models: import('../render/objectPass.js').ObjectModel[], textures: any, impostors: any } | null>}
  *   null when nothing was exported yet
  */
-export async function loadObjects(device) {
+export async function loadObjects(device, { skipMips = 0, impostorSkipMips = 0 } = {}) {
   const [info, index] = await Promise.all([json('/assets/world/objects.json'), json('/assets/models/models.json')]);
   if (!info || !index || !info.count) return null;
   const buf = await bytes('/assets/world/objects.bin');
@@ -62,11 +64,13 @@ export async function loadObjects(device) {
         height: files[0].height ?? 64,
         tileMeters: 1,
         maxLayers: 256,
+        name: 'impostor atlases',
+        skipMips: impostorSkipMips,
         layers: files.map((f) => ({ id: f.color, color: '#3a4a30', albedo: f.color, normal: f.normal })),
       })
     : null;
   // object textures (bark, cards, rock): same loader as the terrain's, from models/textures.json
   const texInfo = (await json('/assets/models/textures.json')) ?? { layers: [], size: 4, tileMeters: 1 };
-  const textures = await loadTerrainSurface(device, { ...texInfo, maxLayers: 256 });
+  const textures = await loadTerrainSurface(device, { ...texInfo, maxLayers: 256, name: 'object textures', skipMips });
   return { placed, models, textures, impostors };
 }

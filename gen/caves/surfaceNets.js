@@ -8,7 +8,7 @@
 // Compared to marching cubes: no lookup tables, fewer and better-shaped triangles, smoother result.
 //
 // Normals come from the density gradient and point into the AIR (we look at cave walls from inside),
-// and triangles are wound counter-clockwise as seen from the air side.
+// and triangles are wound counter-clockwise as seen from the air side (decided per grid edge: which end is air).
 
 /**
  * @param {Float32Array} field  nx * ny * nz values, x fastest, then y, then z
@@ -69,43 +69,49 @@ export function surfaceNets(field, nx, ny, nz, origin, voxel) {
 
   const indices = [];
   const cell = (i, j, k) => cellVertex[i + cx * (j + cy * k)];
-  const quad = (a, b, c, d) => {
-    if (a < 0 || b < 0 || c < 0 || d < 0) return;
-    tri(a, b, c);
-    tri(a, c, d);
+  // The 4 cells around a sign-changing grid edge, listed so that their winding is counter-clockwise seen from the
+  // edge's +axis end. The triangles must face the AIR: flipped when the air is at the -axis end. (Deciding this
+  // from the edge's own signs is exact; guessing from vertex normals flipped single triangles in folded spots,
+  // which back-face culling then dropped: pinholes.)
+  // facing of triangle (a, b, c) along the axis direction: > 0 = it faces the right way
+  const facing = (a, b, c, axis, sign) => {
+    const u = [pos[b * 3] - pos[a * 3], pos[b * 3 + 1] - pos[a * 3 + 1], pos[b * 3 + 2] - pos[a * 3 + 2]];
+    const w = [pos[c * 3] - pos[a * 3], pos[c * 3 + 1] - pos[a * 3 + 1], pos[c * 3 + 2] - pos[a * 3 + 2]];
+    const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+    return (n[axis] * sign) / (Math.hypot(n[0], n[1], n[2]) || 1);
   };
-  // keep the triangle facing the air: flip it if its geometric normal disagrees with the vertex normals
-  const tri = (a, b, c) => {
-    const ax = pos[a * 3], ay = pos[a * 3 + 1], az = pos[a * 3 + 2];
-    const ux = pos[b * 3] - ax, uy = pos[b * 3 + 1] - ay, uz = pos[b * 3 + 2] - az;
-    const wx = pos[c * 3] - ax, wy = pos[c * 3 + 1] - ay, wz = pos[c * 3 + 2] - az;
-    const fx = uy * wz - uz * wy;
-    const fy = uz * wx - ux * wz;
-    const fz = ux * wy - uy * wx;
-    const mx = nrm[a * 3] + nrm[b * 3] + nrm[c * 3];
-    const my = nrm[a * 3 + 1] + nrm[b * 3 + 1] + nrm[c * 3 + 1];
-    const mz = nrm[a * 3 + 2] + nrm[b * 3 + 2] + nrm[c * 3 + 2];
-    if (fx * mx + fy * my + fz * mz >= 0) indices.push(a, b, c);
-    else indices.push(a, c, b);
+  // Split the quad along the diagonal that keeps both triangles facing the right way: at sharp creases (a flat
+  // floor meeting a round wall) the 4 points are not flat, and the wrong diagonal folds one triangle over
+  // (facing backwards: culled = a pinhole).
+  const quad = (a, b, c, d, axis, sign, flip) => {
+    if (a < 0 || b < 0 || c < 0 || d < 0) return;
+    if (flip) {
+      [b, d] = [d, b];
+      sign = -sign;
+    }
+    const s1 = Math.min(facing(a, b, c, axis, sign), facing(a, c, d, axis, sign));
+    const s2 = Math.min(facing(a, b, d, axis, sign), facing(b, c, d, axis, sign));
+    if (s1 >= s2) indices.push(a, b, c, a, c, d);
+    else indices.push(a, b, d, b, c, d);
   };
 
   for (let k = 0; k < nz; k++) {
     for (let j = 0; j < ny; j++) {
       for (let i = 0; i < nx; i++) {
-        const here = at(i, j, k) < 0;
+        const here = at(i, j, k) < 0; // air at this corner
         // Edge from this corner along x: the 4 cells around it are (i, j-1..j, k-1..k), so they only
         // all exist away from the grid border (edges on the border are skipped: the field must be
-        // rock there, so the surface never reaches it).
+        // rock there, so the surface never reaches it). Listed order faces +x.
         if (i < cx && j >= 1 && j < cy && k >= 1 && k < cz && here !== at(i + 1, j, k) < 0) {
-          quad(cell(i, j - 1, k - 1), cell(i, j, k - 1), cell(i, j, k), cell(i, j - 1, k));
+          quad(cell(i, j - 1, k - 1), cell(i, j, k - 1), cell(i, j, k), cell(i, j - 1, k), 0, 1, here);
         }
-        // edge along y: cells (i-1..i, j, k-1..k)
+        // edge along y: cells (i-1..i, j, k-1..k); listed order faces -y
         if (j < cy && i >= 1 && i < cx && k >= 1 && k < cz && here !== at(i, j + 1, k) < 0) {
-          quad(cell(i - 1, j, k - 1), cell(i, j, k - 1), cell(i, j, k), cell(i - 1, j, k));
+          quad(cell(i - 1, j, k - 1), cell(i, j, k - 1), cell(i, j, k), cell(i - 1, j, k), 1, -1, !here);
         }
-        // edge along z: cells (i-1..i, j-1..j, k)
+        // edge along z: cells (i-1..i, j-1..j, k); listed order faces +z
         if (k < cz && i >= 1 && i < cx && j >= 1 && j < cy && here !== at(i, j, k + 1) < 0) {
-          quad(cell(i - 1, j - 1, k), cell(i, j - 1, k), cell(i, j, k), cell(i - 1, j, k));
+          quad(cell(i - 1, j - 1, k), cell(i, j - 1, k), cell(i, j, k), cell(i - 1, j, k), 2, 1, here);
         }
       }
     }

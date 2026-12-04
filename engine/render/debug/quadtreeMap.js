@@ -1,14 +1,17 @@
 // Top-down view of the selected terrain squares: color = level, white = camera and view direction.
 
 export class QuadtreeMap {
-  /** @param {number} worldSize */
-  constructor(worldSize) {
+  /**
+   * @param {number} worldSize
+   * @param {HTMLElement} parent
+   */
+  constructor(worldSize, parent) {
     this.worldSize = worldSize;
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'quadtree-map';
     this.canvas.width = 256;
     this.canvas.height = 256;
-    document.body.append(this.canvas);
+    parent.append(this.canvas);
     this.ctx = /** @type {CanvasRenderingContext2D} */ (this.canvas.getContext('2d'));
     this.counter = 0;
   }

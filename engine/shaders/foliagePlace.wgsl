@@ -49,31 +49,34 @@ struct Tuft {
   sizeCard: vec4f,     // height, card layer, brightness, shape (0 tuft, 1 rosette)
 }
 
-@group(1) @binding(0) var heights: texture_2d<f32>;  // terrain heightmap, 1 texel per meter
+@group(1) @binding(0) var heights: texture_2d<u32>;  // terrain heightmap, r16uint steps (heightValue), 1 texel per meter
 @group(1) @binding(1) var splat: texture_2d<u32>;    // A layer, B layer, weight of B (0..255), hole
 @group(1) @binding(2) var<storage, read> rules: array<Rule>; // 4 per terrain texture layer
 @group(1) @binding(3) var<storage, read_write> tufts: array<Tuft>;
 @group(1) @binding(4) var<storage, read_write> args: array<atomic<u32>>; // drawIndirect: 18, count, 0, 0
 @group(1) @binding(5) var<uniform> prm: Params;
 @group(1) @binding(6) var shoreMap: texture_2d<f32>;
-@group(1) @binding(7) var holeMask: texture_2d<f32>; // cave mouths (terrain holes), 1 texel per meter; 1 x 1 = none
+// shoreMap: 1 = in water (nothing grows), else ~1 = at the water's edge .. 0 = away from water (same grid as splat)
+// cave openings (as in common/terrainGround.wgsl): one texel per 32 m tile (0 = none, else atlas layer + 1), and per
+// tile 129 x 129 samples 0.25 m apart, value = meters to the opening's edge * 0.5 + 0.5 (< 0.5 = inside)
+@group(1) @binding(7) var holePages: texture_2d<u32>;
+@group(1) @binding(8) var holeAtlas: texture_2d_array<f32>;
 
-// near a cave mouth? (the hole itself and 2 m around it: no grass hanging over the opening)
-fn nearHole(p: vec2f) -> bool {
-  let dims = vec2<i32>(textureDimensions(holeMask));
-  if (dims.x < 2) {
+// inside (or within 0.3 m of) a cave opening: nothing grows there (the terrain is cut away)
+fn inOpening(xz: vec2f) -> bool {
+  let t = vec2<i32>(floor(xz / 32.0));
+  let dims = vec2<i32>(textureDimensions(holePages));
+  if (any(t < vec2<i32>(0)) || any(t >= dims)) {
     return false;
   }
-  for (var dz = -2; dz <= 2; dz += 2) {
-    for (var dx = -2; dx <= 2; dx += 2) {
-      let t = clamp(vec2<i32>(floor(p)) + vec2<i32>(dx, dz), vec2<i32>(0), dims - 1);
-      if (textureLoad(holeMask, t, 0).r > 0.5) {
-        return true;
-      }
-    }
+  let page = textureLoad(holePages, t, 0).r;
+  if (page == 0u) {
+    return false;
   }
-  return false;
-} // 1 = in water (nothing grows), else ~1 = at the water's edge .. 0 = away from water (same grid as splat)
+  let local = (xz - vec2f(t) * 32.0) * 4.0;
+  let i = clamp(vec2<i32>(round(local)), vec2<i32>(0), vec2<i32>(128));
+  return textureLoad(holeAtlas, i, i32(page - 1u), 0).r * 2.0 - 1.0 < 0.3;
+}
 
 const SLOTS = 8u;
 const RULES_PER_LAYER = 4u;
@@ -103,10 +106,10 @@ fn groundAt(xz: vec2f) -> f32 {
   let p = clamp(xz, vec2f(0.0), dims - 1.001);
   let i = vec2u(floor(p));
   let f = p - floor(p);
-  let a = textureLoad(heights, i, 0).r;
-  let b = textureLoad(heights, i + vec2u(1u, 0u), 0).r;
-  let c = textureLoad(heights, i + vec2u(0u, 1u), 0).r;
-  let d = textureLoad(heights, i + vec2u(1u, 1u), 0).r;
+  let a = heightValue(textureLoad(heights, i, 0).r);
+  let b = heightValue(textureLoad(heights, i + vec2u(1u, 0u), 0).r);
+  let c = heightValue(textureLoad(heights, i + vec2u(0u, 1u), 0).r);
+  let d = heightValue(textureLoad(heights, i + vec2u(1u, 1u), 0).r);
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
@@ -122,7 +125,7 @@ fn place(@builtin(global_invocation_id) gid: vec3u) {
   // whole cell: too far (real 3D distance: flying high above the ground shows no foliage), or nothing of it
   // can be on screen -> done (most cells of the rectangle outside the view)
   let mid = vec2f(cell) + 0.5;
-  let midY = textureLoad(heights, vec2u(clamp(mid, vec2f(0.0), worldSize)), 0).r;
+  let midY = heightValue(textureLoad(heights, vec2u(clamp(mid, vec2f(0.0), worldSize)), 0).r);
   if (distance(vec3f(mid.x, midY, mid.y), cam) > prm.radius + 2.0) {
     return;
   }
@@ -135,11 +138,11 @@ fn place(@builtin(global_invocation_id) gid: vec3u) {
     if (any(p < vec2f(1.0)) || any(p > worldSize - 1.0)) {
       continue;
     }
-    let ground = groundAt(p);
-    let dist = distance(vec3f(p.x, ground, p.y), cam); // 3D: from high up, the ground is far away
-    if (nearHole(p)) {
+    if (inOpening(p)) {
       continue;
     }
+    let ground = groundAt(p);
+    let dist = distance(vec3f(p.x, ground, p.y), cam); // 3D: from high up, the ground is far away
     if (dist > prm.radius) {
       continue;
     }

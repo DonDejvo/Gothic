@@ -3,24 +3,80 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Gothic demo: launcher</title>
-    <style>
-      body { margin: 0; padding: 24px 16px; font: 16px/1.5 system-ui, sans-serif; background: #15130f; color: #e8e0d0; }
-      main { max-width: 560px; margin: 0 auto; }
-      a { display: block; padding: 12px 16px; margin: 8px 0; border-radius: 8px; background: #2a251d; color: inherit; text-decoration: none; }
-      a:hover { background: #3a3326; }
-      small { color: #a09880; display: block; }
-      .soon { opacity: 0.45; pointer-events: none; }
-    </style>
+    <title>Engine</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/ui/tool.css" />
+    <link rel="stylesheet" href="/apps/engine/shell.css" />
   </head>
   <body>
-    <main>
-      <h1>Gothic demo</h1>
-      <a href="/apps/game/">Game<small>Fly around the world. Works on phones.</small></a>
-      <a href="/apps/texture-lab/">Texture lab<small>Edit, preview and export terrain and object textures (desktop)</small></a>
-      <a href="/apps/model-lab/">Model lab<small>Trees, rocks, wood, plants: parameters, preview, export (desktop)</small></a>
-      <a href="/apps/world-editor/">World editor<small>Areas, height points, paths, caves, lights; build geometry + bake lights (desktop)</small></a>
-      <a class="soon">Model lab<small>Trees, rocks, huts (later)</small></a>
-    </main>
+    <header class="engine-bar">
+      <div class="menu">
+        <button id="file-button" class="menu-button">File ▾</button>
+        <div id="file-menu" class="menu-list" hidden>
+          <button data-cmd="new">New Project…</button>
+          <button data-cmd="open">Open Project…</button>
+          <div class="menu-sub">Open Recent</div>
+          <div id="recent-list"></div>
+          <hr />
+          <button data-cmd="save" data-needs-project>Save <kbd>Ctrl+S</kbd></button>
+          <hr />
+          <button data-cmd="build" data-needs-project>Build Game…</button>
+        </div>
+      </div>
+      <div class="menu">
+        <button id="window-button" class="menu-button">Window ▾</button>
+        <div id="window-menu" class="menu-list" hidden></div>
+      </div>
+      <nav id="tool-tabs" class="tool-tabs">
+        <button data-tool="world-editor">World Editor</button>
+        <button data-tool="texture-lab">Texture Lab</button>
+        <button data-tool="model-lab">Model Lab</button>
+        <button data-tool="settings">Settings</button>
+      </nav>
+      <span id="project-name" class="project-name"></span>
+    </header>
+
+    <main id="tools" class="tools"></main>
+
+    <section id="welcome" class="welcome" hidden>
+      <h1>No project open</h1>
+      <p id="welcome-note" class="dim"></p>
+      <div class="welcome-actions">
+        <button class="primary" data-cmd="new">New Project…</button>
+        <button data-cmd="open">Open Project…</button>
+      </div>
+      <h3>Recent projects</h3>
+      <div id="welcome-recent" class="welcome-recent"></div>
+    </section>
+
+    <dialog id="folder-dialog" class="dialog folder-dialog">
+      <form method="dialog">
+        <h2 id="folder-title">Open Project</h2>
+        <div class="folder-path">
+          <button type="button" id="folder-up" title="Parent folder">↑</button>
+          <input id="folder-path" spellcheck="false" />
+          <button type="button" id="folder-go">Go</button>
+        </div>
+        <div id="folder-roots" class="folder-roots"></div>
+        <div id="folder-list" class="folder-list"></div>
+        <label id="folder-name-row" class="folder-name">Project name <input id="folder-name" placeholder="My World" /></label>
+        <p id="folder-note" class="dim"></p>
+        <div class="dialog-buttons">
+          <button value="cancel" formnovalidate>Cancel</button>
+          <button type="button" id="folder-ok" class="primary">Open</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="message-dialog" class="dialog">
+      <form method="dialog">
+        <h2 id="message-title"></h2>
+        <p id="message-text" class="message-text"></p>
+        <div id="message-buttons" class="dialog-buttons"></div>
+      </form>
+    </dialog>
+
+    <div id="fatal" class="fatal" hidden></div>
+    <script type="module" src="/apps/engine/main.js"></script>
   </body>
 </html>

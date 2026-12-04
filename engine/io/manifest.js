@@ -2,7 +2,7 @@
 
 /**
  * @typedef {object} ManifestEntry
- * @property {string[]} files       paths relative to content/assets/
+ * @property {string[]} files       paths relative to the project's assets/
  * @property {string} recipeHash
  * @property {string} generator     "name@version"
  * @property {string} time          ISO date

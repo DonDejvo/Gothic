@@ -1,0 +1,30 @@
+<!-- texture-lab: markup of the tool, mounted by the engine shell (apps/engine/main.js) -->
+<header class="bar">
+  <div class="bar-group">
+    <label class="dim">Texture size
+      <select id="size">
+        <option>256</option>
+        <option>512</option>
+        <option>1024</option>
+      </select>
+    </label>
+    <button id="export" class="primary" title="Generate the selected assets and write them for the game (the project's assets/)">Export Selected</button>
+  </div>
+  <div id="status" class="status-line"></div>
+</header>
+<main id="dock" class="dock-host"></main>
+<div id="windows" hidden>
+  <aside id="list" class="list"></aside>
+  <section id="preview-window" class="center">
+    <div class="preview-bar">
+      <div id="modes" class="modes"></div>
+      <label>Tiling <input id="tiling" type="range" min="1" max="4" step="1" value="2" /></label>
+      <label>Light height <input id="light-height" type="range" min="5" max="85" step="1" value="35" /></label>
+      <label><input id="light-spin" type="checkbox" checked /> Rotate light</label>
+    </div>
+    <div id="stage" class="stage"><canvas id="preview"></canvas></div>
+    <p class="dim hint">Drag on the preview to move the light. Tiling 2+ shows whether the edges match.</p>
+  </section>
+  <aside id="params" class="params"></aside>
+</div>
+<div id="fatal" class="fatal" hidden></div>

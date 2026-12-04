@@ -68,7 +68,7 @@ export class TerrainGenerator {
     const count = xz.length / 2;
     if (!count) return new Uint32Array(0);
     const S = GPUBufferUsage.STORAGE;
-    const buf = (bytes, usage) => device.createBuffer({ size: Math.max(16, bytes), usage });
+    const buf = (bytes, usage) => device.createBuffer({ label: 'terrain generator', size: Math.max(16, bytes), usage });
     const params = buf(80, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
     device.queue.writeBuffer(params, 0, this.paramData(prep, { pointCount: count }));
     const scene = buf(prep.scene.byteLength, S | GPUBufferUsage.COPY_DST);
@@ -149,7 +149,7 @@ export class TerrainGenerator {
   }
 
   async readBuffer(src, bytes) {
-    const dst = this.device.createBuffer({ size: bytes, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    const dst = this.device.createBuffer({ label: 'terrain generator readback', size: bytes, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
     const encoder = this.device.createCommandEncoder();
     encoder.copyBufferToBuffer(src, 0, dst, 0, bytes);
     this.device.queue.submit([encoder.finish()]);

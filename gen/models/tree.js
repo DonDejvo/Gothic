@@ -4,7 +4,7 @@
 //
 // One full-detail mesh; far away the game shows the baked impostor instead (gen/models/impostor.js).
 //
-// Looks (presets in content/recipes/models.json):
+// Looks (presets in the project's recipes/models.json):
 //   pine:   tall straight trunk, branches only in the top part, angled up, needle tufts at the tips
 //   spruce: branches from near the ground, long at the bottom, short at the top, drooping, dense needles
 //   broadleaf: shorter thicker trunk, wide crown of forked branches, leaf clusters along the twigs

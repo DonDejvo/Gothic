@@ -1,0 +1,35 @@
+/* The graphics settings form (engine/game/graphicsForm.js): Settings page + the game page's start screen.
+   Colors from the engine theme (ui/tool.css) where present, else the game page's own. */
+.graphics-form h3 {
+  margin: 18px 0 6px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--dim, #8a9099);
+}
+.graphics-form .setting {
+  display: grid;
+  grid-template-columns: 160px 1fr 110px;
+  align-items: center;
+  gap: 2px 14px;
+  margin: 8px 0;
+}
+.graphics-form .setting small {
+  grid-column: 1 / -1;
+  color: var(--dim, #8a9099);
+}
+.graphics-form .setting-value input {
+  width: 72px;
+}
+@media (max-width: 600px) {
+  .graphics-form .setting {
+    grid-template-columns: 1fr auto;
+  }
+  .graphics-form .setting label {
+    grid-column: 1 / -1;
+  }
+  .graphics-form .setting input[type='range'],
+  .graphics-form .setting select {
+    min-width: 0;
+  }
+}

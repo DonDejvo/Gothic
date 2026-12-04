@@ -1,20 +1,24 @@
-// Texture lab: edit the texture recipes (content/recipes/textures.json), preview them live, and
-// export selected / stale ones as PNGs (content/assets/textures/) + manifest entries.
+// Texture lab: edit the project's texture recipes (recipes/textures.json), preview them live, and
+// export selected / stale ones as PNGs (assets/textures/) + manifest entries. Mounted by the engine shell.
 
-import { initGpu, GpuUnsupportedError } from '@engine/gpu/device.js';
-import { emptyManifest, isStale, recipeHash, recordAsset } from '@engine/io/manifest.js';
+import { emptyManifest, recipeHash } from '@engine/io/manifest.js';
 import { TextureGenerator } from '@gen/materials/generators.js';
-import { exportTexture } from '@gen/materials/export.js';
-import { SCHEMAS, generatorTag, resolveParams, textureRecipeInput } from '@gen/materials/schemas.js';
+import { exportTexture, textureExportStatus } from '@gen/materials/export.js';
+import { SCHEMAS, resolveParams } from '@gen/materials/schemas.js';
 import { validateTextures } from '@gen/recipes/validate.js';
 import { formatTexturesJson } from '@gen/recipes/format.js';
 import { h } from '@ui/dom.js';
 import { loadJson, loadJsonOr, saveFile } from '@ui/files.js';
 import { MODES, Preview } from './preview.js';
-import { bindSaveShortcut } from '@ui/shortcuts.js';
+import viewHtml from './view.html?raw';
+import './style.css';
 import { selectAllRow } from '@ui/selectAll.js';
 
-const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
+/** @type {HTMLElement} */
+let root;
+/** @type {import('../engine/main.js').ToolContext} */
+let ctx;
+const $ = (id) => /** @type {HTMLElement} */ (root.querySelector(`#${id}`));
 
 const state = {
   /** @type {ReturnType<typeof selectAllRow> | null} "Select all" row at the top of the list */
@@ -23,6 +27,7 @@ const state = {
   lib: /** @type {any} */ (null),
   /** recipe hash of each entry as last saved, to show "unsaved" */
   saved: new Map(),
+  savedSize: 0,
   manifest: emptyManifest(),
   /** @type {Map<string, import('@gen/materials/generators.js').GeneratedTexture>} */
   generated: new Map(),
@@ -39,15 +44,26 @@ let generator;
 /** @type {Preview} */
 let preview;
 
-main().catch((err) => {
-  console.error(err);
-  $('fatal').hidden = false;
-  $('fatal').textContent =
-    err instanceof GpuUnsupportedError ? err.message : `Error: ${err.message}\n\nThe tools need the dev server: npm run dev`;
-});
-
-async function main() {
-  const gpu = await initGpu(document.createElement('canvas'));
+/**
+ * @param {HTMLElement} el
+ * @param {import('../engine/main.js').ToolContext} context
+ */
+export async function mount(el, context) {
+  root = el;
+  ctx = context;
+  root.classList.add('lab');
+  root.innerHTML = viewHtml;
+  // windows in a dock layout (the engine remembers it; engine windows open below the main window)
+  ctx.createDock($('dock'), [
+    { id: 'list', title: 'Textures', el: $('list'), cell: 'left', visible: true },
+    { id: 'preview', title: 'Preview', el: $('preview-window'), cell: 'main', visible: true },
+    { id: 'params', title: 'Parameters', el: $('params'), cell: 'right', visible: true },
+  ], [
+    { id: 'c-left', size: 0.22, rows: [{ id: 'left', size: 1 }] },
+    { id: 'c-main', size: 0.53, rows: [{ id: 'main', size: 1 }] },
+    { id: 'c-right', size: 0.25, rows: [{ id: 'right', size: 1 }] },
+  ]);
+  const gpu = ctx.gpu;
   generator = new TextureGenerator(gpu.device);
   preview = new Preview(gpu.device, /** @type {HTMLCanvasElement} */ ($('preview')));
 
@@ -62,18 +78,28 @@ async function main() {
 
   // generate everything once so every thumbnail shows the current recipe
   for (const t of state.lib.textures) regenerate(t.id, true);
-  select(state.lib.textures[0]?.id ?? '');
+  const remembered = ctx.uiState.current;
+  select(state.lib.textures.some((t) => t.id === remembered) ? remembered : (state.lib.textures[0]?.id ?? ''));
   setStatus(`${state.lib.textures.length} textures loaded.`);
 
   let last = performance.now();
   const frame = (now) => {
     const dt = (now - last) / 1000;
     last = now;
-    if (state.view.spin) state.view.lightAngle += dt * 0.6;
-    preview.render(state.view);
+    if (ctx.isActive()) {
+      if (state.view.spin) state.view.lightAngle += dt * 0.6;
+      preview.render(state.view);
+    }
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
+  return {
+    save: async () => {
+      await saveRecipe();
+      setStatus('Saved recipes/textures.json.');
+    },
+    isModified: () => state.lib.size !== state.savedSize || state.lib.textures.some((t) => state.saved.get(t.id) !== recipeHash(t)) || state.saved.size !== state.lib.textures.length,
+  };
 }
 
 // ---------------------------------------------------------------- generation
@@ -138,15 +164,13 @@ function edited(id) {
 
 function markAllSaved() {
   state.saved = new Map(state.lib.textures.map((t) => [t.id, recipeHash(t)]));
+  state.savedSize = state.lib.size;
+  ctx.modifiedChanged();
 }
 
 function statusOf(entry) {
-  const key = `texture:${entry.id}`;
-  const exported = state.manifest.assets[key]
-    ? isStale(state.manifest, key, textureRecipeInput(entry, state.lib.size), generatorTag(entry.generator))
-      ? 'stale'
-      : 'ok'
-    : 'missing';
+  // the same check the model lab uses (gen/materials/export.js: generator + .ktx2 version)
+  const exported = textureExportStatus(state.manifest, entry, state.lib.size);
   return { exported, unsaved: recipeHash(entry) !== state.saved.get(entry.id) };
 }
 
@@ -158,6 +182,7 @@ function refreshBadges(id) {
   const label = { ok: 'Up to date', stale: 'Outdated', missing: 'Not exported' }[s.exported];
   row.badges.replaceChildren(h('span', { class: `badge ${s.exported}` }, label));
   if (s.unsaved) row.badges.append(h('span', { class: 'badge modified' }, 'Modified'));
+  ctx.modifiedChanged();
 }
 
 function refreshAllBadges() {
@@ -207,6 +232,7 @@ function buildList() {
 
 function select(id) {
   state.current = id;
+  ctx.saveUiState({ current: id });
   for (const [rid, r] of state.rows) r.row.classList.toggle('current', rid === id);
   preview.show(state.generated.get(id) ?? null);
   buildParams();
@@ -367,12 +393,6 @@ function buildToolbar() {
     setStatus(`Size changed to ${state.lib.size}: every texture is now outdated until exported again.`);
   };
 
-  bindSaveShortcut($('save'));
-  $('save').onclick = () => run(async () => {
-    await saveRecipe();
-    setStatus('Recipe saved: content/recipes/textures.json');
-  });
-
   $('export').onclick = () => run(() => exportTextures([...state.selected]));
 }
 
@@ -394,7 +414,7 @@ async function run(fn) {
 
 async function saveRecipe() {
   const v = validateTextures(state.lib);
-  const box = document.getElementById('messages');
+  const box = root.querySelector('#messages');
   if (box) box.textContent = [...v.errors, ...v.warnings.map((w) => `warning: ${w}`)].join('\n');
   if (v.errors.length) throw new Error(`Recipe has ${v.errors.length} error(s), not saved:\n${v.errors.join('\n')}`);
   await saveFile('recipes/textures.json', formatTexturesJson(state.lib));
@@ -421,7 +441,7 @@ async function exportTextures(ids) {
   await saveFile('assets/manifest.json', JSON.stringify(manifest, null, 2) + '\n');
   state.manifest = manifest;
   refreshAllBadges();
-  setStatus(`Exported ${done} texture(s) to content/assets/textures/.`);
+  setStatus(`Exported ${done} texture(s) to assets/textures/.`);
 }
 
 // ---------------------------------------------------------------- preview controls

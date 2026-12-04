@@ -8,8 +8,11 @@
 //           (pressing on something unselected selects it first). X / Z lock an axis while dragging,
 //           Ctrl snaps, Esc cancels.
 //           D pivot: click / drag places the center for rotate and scale (C: back to the middle).
-//   T: with a cave chamber selected, extrude a new chamber + tunnel from it: it follows the mouse,
-//      a click places it, Esc cancels.
+//   T (edge mode): insert a point on the selected edge (the one nearest the mouse): it slides along the edge with
+//      the mouse (orange), a click or Enter keeps it, Esc cancels. Areas / paths / rivers get a new point, caves
+//      a new chamber splitting the tunnel. (No double-clicking anywhere: a new shape is finished with Enter.)
+//   T (vertex mode, a cave chamber selected): a new chamber branching off it: an orange point (+ orange dashed tunnel
+//      to the chamber) starts on the chamber and follows the mouse; a click or Enter adds chamber + tunnel, Esc cancels.
 //   Selection modes: 1 objects, 2 edges, 3 vertices.
 
 import { evalHeightModel, fitHeightModel } from '@gen/terrain/heightModel.js';
@@ -24,9 +27,11 @@ import { alignToParents, terrainAt } from './parentHeight.js';
 
 const WORLD = 2048;
 const HANDLE = 7; // px
-const ARROW = { start: 16, end: 70 }; // scale tool axis arrows: px from the pivot
+const ARROW = { start: 16, end: 70 }; // move / scale tool axis arrows: px from the pivot
+const HEIGHT_PER_PX = 0.1; // the move tool's Y arrow: meters of height per screen pixel dragged
 const ACCENT = '#f0b54a';
 const SELECTED = '#ffcf6a';
+const INSERT = '#ff8a2a'; // the point being inserted on an edge (T)
 const TOOL_KEYS = { q: 'select', w: 'move', e: 'rotate', r: 'scale', d: 'pivot' };
 const CURSORS = { select: 'crosshair', move: 'move', rotate: 'grab', scale: 'nwse-resize', pivot: 'cell' };
 
@@ -57,7 +62,6 @@ export class MapView {
     canvas.addEventListener('pointerdown', (e) => this.onDown(e));
     canvas.addEventListener('pointermove', (e) => this.onMove(e));
     canvas.addEventListener('pointerup', (e) => this.onUp(e));
-    canvas.addEventListener('dblclick', (e) => this.onDouble(e));
     canvas.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     addEventListener('keydown', (e) => this.onKey(e));
@@ -174,13 +178,13 @@ export class MapView {
     const { ctx, canvas } = this;
     const dpr = devicePixelRatio;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#0e0d0a';
+    ctx.fillStyle = '#111111';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     if (!store.world) return;
 
     const [x0, y0] = this.toScreen(0, 0);
     const [x1, y1] = this.toScreen(WORLD, WORLD);
-    ctx.fillStyle = '#26221b';
+    ctx.fillStyle = '#242424';
     ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
     if (this.shade && this.showTerrain) {
       ctx.imageSmoothingEnabled = this.view.scale < 2;
@@ -214,14 +218,11 @@ export class MapView {
 
     for (const c of listOf('cave')) {
       const nodes = new Map(c.nodes.map((n) => [n.id, n]));
-      ctx.strokeStyle = 'rgba(200, 200, 200, 0.75)';
       for (const t of c.tunnels ?? []) {
         const a = nodes.get(t.from);
         const b = nodes.get(t.to);
         if (!a || !b) continue;
-        this.path([[a.p[0], a.p[2]], ...(t.via ?? []).map((v) => [v[0], v[2]]), [b.p[0], b.p[2]]], false);
-        ctx.lineWidth = Math.max(2 * dpr, t.r * 2 * this.view.scale);
-        ctx.stroke();
+        this.tunnelShape([a.p, ...(t.via ?? []), b.p], a.r, b.r);
       }
       for (const n of c.nodes) {
         const [sx, sy] = this.toScreen(n.p[0], n.p[2]);
@@ -231,24 +232,12 @@ export class MapView {
         ctx.fill();
         ctx.lineWidth = 1.5 * dpr;
         ctx.strokeStyle = '#d8d8d8';
+        // a chamber above the ground is not built (its tunnel becomes an entrance): dashed outline
+        const outside = Number.isFinite(this.groundAt(n.p[0], n.p[2])) && n.p[1] > this.groundAt(n.p[0], n.p[2]);
+        if (outside) ctx.setLineDash([4 * dpr, 3 * dpr]);
         ctx.stroke();
-        if (this.view.scale * n.r > 6 * dpr || store.selection?.id === c.id) this.label(`${n.id} y${n.p[1]}`, sx, sy - Math.max(6 * dpr, n.r * this.view.scale) - 4 * dpr);
-      }
-      for (const e of c.entrances ?? []) {
-        const n = nodes.get(e.node);
-        const [sx, sy] = this.toScreen(e.at[0], e.at[1]);
-        if (n) {
-          const [nx, ny] = this.toScreen(n.p[0], n.p[2]);
-          ctx.setLineDash([3 * dpr, 3 * dpr]);
-          ctx.strokeStyle = '#f0f0f0';
-          ctx.lineWidth = 1.5 * dpr;
-          ctx.beginPath();
-          ctx.moveTo(sx, sy);
-          ctx.lineTo(nx, ny);
-          ctx.stroke();
-          ctx.setLineDash([]);
-        }
-        this.triangle(sx, sy, 7 * dpr, '#f0f0f0');
+        ctx.setLineDash([]);
+        if (this.view.scale * n.r > 6 * dpr || store.selection?.id === c.id || (store.selMode === 'vertex' && editableIds().has(c.id))) this.label(`${n.id} y${n.p[1]}${outside ? ' (outside)' : ''}`, sx, sy - Math.max(6 * dpr, n.r * this.view.scale) - 4 * dpr);
       }
     }
 
@@ -317,6 +306,8 @@ export class MapView {
     this.drawActive();
     this.drawSelection();
     this.drawPivot();
+    this.drawInsert();
+    this.drawBranch();
     this.drawTool();
     this.drawMarquee();
     this.drawInfo();
@@ -378,7 +369,6 @@ export class MapView {
         } else if (kind === 'cave') {
           for (const e of edgesOf(kind, o)) this.segment(e.ax, e.az, e.bx, e.bz);
           for (const n of o.nodes) this.ring(n.p[0], n.p[2], Math.max(5 * dpr, n.r * this.view.scale));
-          for (const en of o.entrances ?? []) this.ring(en.at[0], en.at[1], 6 * dpr);
         }
         if (kind === 'light' || kind === 'player' || kind === 'empty') this.ring(o.p[0], o.p[2], 9 * dpr);
       }
@@ -421,7 +411,7 @@ export class MapView {
     const dpr = devicePixelRatio;
     const [sx, sy] = this.toScreen(p[0], p[1]);
     const r = 8 * dpr;
-    if (store.xtool === 'scale') this.drawScaleArrows(sx, sy);
+    if (store.xtool === 'scale' || store.xtool === 'move') this.drawAxisArrows(sx, sy);
     ctx.lineWidth = 3 * dpr;
     ctx.strokeStyle = 'rgba(0,0,0,0.7)';
     this.pivotShape(sx, sy, r);
@@ -458,19 +448,22 @@ export class MapView {
   }
 
   /**
-   * Scale tool: an x arrow (red, +x = right) and a z arrow (green, +z = down) from the pivot. Dragging one scales
-   * along that axis only (see scaleArrowAt); the active / hovered one is drawn thicker.
+   * Move / scale tool: an x arrow (red, +x = right) and a z arrow (green, +z = down) from the pivot; dragging one moves /
+   * scales along that axis only. Move tool + only cave chambers / area height points selected: also a y arrow (blue,
+   * up on screen) that changes their height. The active / hovered one is drawn thicker. Tips: square = scale, triangle
+   * = move.
    */
-  drawScaleArrows(sx, sy) {
+  drawAxisArrows(sx, sy) {
     const { ctx } = this;
     const dpr = devicePixelRatio;
-    const hover = this.xform?.type === 'scale' ? this.xform.axis : !this.xform && this.mouse ? this.scaleArrowAt(this.mouse) : null;
-    for (const [axis, dx, dy, color] of [['x', 1, 0, '#e05050'], ['z', 0, 1, '#60c060']]) {
+    const tool = store.xtool;
+    const hover = this.xform && this.xform.type === tool ? this.xform.axis : !this.xform && this.mouse ? this.axisArrowAt(this.mouse) : null;
+    const arrows = [['x', 1, 0, '#e05050'], ['z', 0, 1, '#60c060']];
+    if (tool === 'move' && heightKeys().length) arrows.push(['y', 0, -1, '#5a8ef0']);
+    for (const [axis, dx, dy, color] of arrows) {
       const ex = sx + dx * ARROW.end * dpr;
       const ey = sy + dy * ARROW.end * dpr;
       const on = hover === axis;
-      ctx.strokeStyle = 'rgba(0,0,0,0.7)';
-      ctx.fillStyle = color;
       for (const [w, stroke] of [[(on ? 6 : 4.5) * dpr, 'rgba(0,0,0,0.7)'], [(on ? 3.5 : 2) * dpr, color]]) {
         ctx.lineWidth = w;
         ctx.strokeStyle = stroke;
@@ -479,28 +472,40 @@ export class MapView {
         ctx.lineTo(ex, ey);
         ctx.stroke();
       }
-      // square tip (like scale handles in engines), with the axis letter
       const h = (on ? 7 : 5.5) * dpr;
+      ctx.fillStyle = color;
       ctx.lineWidth = 1.5 * dpr;
       ctx.strokeStyle = '#000';
-      ctx.fillRect(ex - h, ey - h, h * 2, h * 2);
-      ctx.strokeRect(ex - h, ey - h, h * 2, h * 2);
-      this.label(axis.toUpperCase(), ex + dx * 16 * dpr, ey + dy * 20 * dpr + 4 * dpr);
+      if (tool === 'scale') {
+        ctx.fillRect(ex - h, ey - h, h * 2, h * 2);
+        ctx.strokeRect(ex - h, ey - h, h * 2, h * 2);
+      } else {
+        // arrow head pointing along the axis
+        ctx.beginPath();
+        ctx.moveTo(ex + dx * h * 1.6, ey + dy * h * 1.6);
+        ctx.lineTo(ex - dy * h, ey + dx * h);
+        ctx.lineTo(ex + dy * h, ey - dx * h);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      this.label(axis.toUpperCase(), ex + dx * 18 * dpr + (axis === 'y' ? 14 * dpr : 0), ey + dy * 20 * dpr + 4 * dpr);
     }
   }
 
-  /** Scale tool: which axis arrow (or its tip) is under the mouse, or null. */
-  scaleArrowAt(pos) {
+  /** Move / scale tool: which axis arrow (or its tip) is under the mouse, or null. */
+  axisArrowAt(pos) {
     const p = pivot();
-    if (!p || store.xtool !== 'scale') return null;
+    if (!p || (store.xtool !== 'scale' && store.xtool !== 'move')) return null;
     const dpr = devicePixelRatio;
     const [sx, sy] = this.toScreen(p[0], p[1]);
     const near = 8 * dpr;
     // along the arrow (from its start to just past the tip), and close to its line
     const ax = pos.sx - sx;
     const ay = pos.sy - sy;
-    if (ax > ARROW.start * dpr && ax < (ARROW.end + 10) * dpr && Math.abs(ay) < near) return 'x';
-    if (ay > ARROW.start * dpr && ay < (ARROW.end + 10) * dpr && Math.abs(ax) < near) return 'z';
+    if (ax > ARROW.start * dpr && ax < (ARROW.end + 12) * dpr && Math.abs(ay) < near) return 'x';
+    if (ay > ARROW.start * dpr && ay < (ARROW.end + 12) * dpr && Math.abs(ax) < near) return 'z';
+    if (store.xtool === 'move' && -ay > ARROW.start * dpr && -ay < (ARROW.end + 12) * dpr && Math.abs(ax) < near && heightKeys().length) return 'y';
     return null;
   }
 
@@ -620,6 +625,42 @@ export class MapView {
     ctx.stroke();
   }
 
+  /**
+   * A cave tunnel seen from above, as wide as it is built: the radius runs from ra at the first point to rb at the
+   * last, by length along the 3D path; the outline is offset sideways by the
+   * radius at each point (at a bend: along the average of the two directions).
+   */
+  tunnelShape(pts, ra, rb) {
+    const { ctx } = this;
+    const dpr = devicePixelRatio;
+    const len = [0];
+    for (let i = 1; i < pts.length; i++) len.push(len[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2]));
+    const total = len[len.length - 1] || 1;
+    const left = [];
+    const right = [];
+    for (let i = 0; i < pts.length; i++) {
+      // direction in the map plane: from the previous to the next point
+      const p = pts[Math.max(0, i - 1)];
+      const q = pts[Math.min(pts.length - 1, i + 1)];
+      let dx = q[0] - p[0];
+      let dz = q[2] - p[2];
+      const l = Math.hypot(dx, dz) || 1;
+      dx /= l;
+      dz /= l;
+      const r = Math.max((1 * dpr) / this.view.scale, ra + ((rb - ra) * len[i]) / total); // at least 1 px
+      left.push(this.toScreen(pts[i][0] - dz * r, pts[i][2] + dx * r));
+      right.push(this.toScreen(pts[i][0] + dz * r, pts[i][2] - dx * r));
+    }
+    ctx.beginPath();
+    [...left, ...right.reverse()].forEach(([sx, sy], k) => (k ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy)));
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(200, 200, 200, 0.35)';
+    ctx.fill();
+    ctx.lineWidth = 1 * dpr;
+    ctx.strokeStyle = 'rgba(220, 220, 220, 0.8)';
+    ctx.stroke();
+  }
+
   dot(x, z, r, fill, stroke) {
     const { ctx } = this;
     const [sx, sy] = this.toScreen(x, z);
@@ -734,7 +775,7 @@ export class MapView {
 
   /**
    * Objects at pos whose id passes accept(id), best first:
-   *   1. position points (lights, player, empties), cave chambers (anywhere inside the circle) and entrances
+   *   1. position points (lights, player, empties), cave chambers (anywhere inside the circle)
    *   2. lines (anywhere on the line's width) and cave tunnels
    *   3. areas: anywhere inside the (curved) outline; smaller areas first (they lie on top of bigger ones)
    */
@@ -755,7 +796,7 @@ export class MapView {
     }
     const pts = pointsNear(pos.x, pos.z, r, {
       withRadius: true,
-      filter: (p) => accept(p.id) && ((p.kind === 'cave' && (p.list === 'nodes' || p.list === 'entrances')) || p.list === 'pos'),
+      filter: (p) => accept(p.id) && ((p.kind === 'cave' && p.list === 'nodes') || p.list === 'pos'),
     });
     for (const c of pts) {
       const type = partTypeOf(c.list);
@@ -780,47 +821,174 @@ export class MapView {
     return { ids, desc };
   }
 
-  /**
-   * T: extrude the selected cave chamber. A new chamber (same size, 3 m lower) connected by a tunnel
-   * appears at the mouse and follows it; a click confirms, Esc cancels (removes it again).
-   */
-  extrudeChamber() {
-    const sel = store.selection;
-    const cave = selected();
-    if (sel?.kind !== 'cave' || sel.part?.type !== 'node' || !cave) {
-      this.onStatus('Select a cave chamber first (T extrudes a new one from it).');
+  // ------------------------------------------------------------ inserting a point on an edge (T)
+
+  /** T in vertex mode: a new chamber branching off the selected chamber (nearest the mouse if several). */
+  startBranch() {
+    let best = null;
+    for (const k of store.selVertices) {
+      const { kind, id, list, index } = parseKey(k);
+      if (kind !== 'cave' || list !== 'nodes') continue;
+      const cave = listOf('cave').find((c) => c.id === id);
+      const n = cave?.nodes[index];
+      if (!n) continue;
+      const d = Math.hypot(n.p[0] - this.mouse.x, n.p[2] - this.mouse.z);
+      if (!best || d < best.d) best = { cave, index, d };
+    }
+    if (!best) {
+      this.onStatus('New chamber: vertex mode (3), select a cave chamber, then press T.');
       return;
     }
     if (this.xform) this.cancelTransform();
-    const from = cave.nodes[sel.part.index];
+    const n = best.cave.nodes[best.index];
+    this.branch = { caveId: best.cave.id, index: best.index, x: n.p[0], z: n.p[2] };
+    this.onStatus('New chamber: move the mouse to place it, click or Enter adds it with a tunnel, Esc cancels.');
+    this.requestDraw();
+  }
+
+  finishBranch() {
+    const br = this.branch;
+    this.branch = null;
+    const cave = listOf('cave').find((c) => c.id === br.caveId);
+    const from = cave?.nodes[br.index];
+    if (!cave || !from) return;
     const ids = new Set(cave.nodes.map((n) => n.id));
     let k = cave.nodes.length + 1;
     while (ids.has(`n${k}`)) k++;
     const id = `n${k}`;
-    const [x, z] = [Math.round(this.mouse.x), Math.round(this.mouse.z)];
+    const r1 = (v) => Math.round(v * 10) / 10;
     edit(() => {
-      // one undo step: this snapshot is taken before the chamber exists
-      cave.nodes.push({ id, p: [x, from.p[1] - 3, z], r: from.r });
+      cave.nodes.push({ id, p: [r1(br.x), from.p[1], r1(br.z)], r: from.r });
       cave.tunnels ??= [];
-      cave.tunnels.push({ from: from.id, to: id, r: Math.min(2.5, from.r * 0.6) });
+      cave.tunnels.push({ from: from.id, to: id });
     });
-    const index = cave.nodes.length - 1;
-    selectNewPoint('cave', cave.id, 'nodes', index);
-    const key = pointKey('cave', cave.id, 'nodes', index);
-    this.xform = {
-      type: 'move',
-      keys: [key],
-      startPos: new Map([[key, [x, z]]]),
-      pivot: [x, z],
-      startPivot: null,
-      mouse0: [x, z],
-      axis: null,
-      moved: true,
-      modal: true, // follows the mouse without a button held
-      extrude: { id, cave: cave.id, from: sel.part.index },
-      text: '',
-    };
-    this.onStatus(`Extruding chamber ${id} from ${from.id}: move the mouse, click to place it, Esc cancels.`);
+    selectNewPoint('cave', cave.id, 'nodes', cave.nodes.length - 1);
+    this.onStatus(`Chamber ${id} added with a tunnel from ${from.id}. T again to continue, Ctrl+Z undoes it.`);
+    this.requestDraw();
+  }
+
+  drawBranch() {
+    const br = this.branch;
+    if (!br) return;
+    const n = listOf('cave').find((c) => c.id === br.caveId)?.nodes[br.index];
+    if (!n) return;
+    const { ctx } = this;
+    const dpr = devicePixelRatio;
+    const [ax, ay] = this.toScreen(n.p[0], n.p[2]);
+    const [bx, by] = this.toScreen(br.x, br.z);
+    ctx.strokeStyle = INSERT;
+    ctx.lineWidth = 2.5 * dpr;
+    ctx.setLineDash([6 * dpr, 4 * dpr]);
+    ctx.beginPath();
+    ctx.moveTo(ax, ay);
+    ctx.lineTo(bx, by);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    this.dot(br.x, br.z, 6 * dpr, INSERT);
+  }
+
+  /** T in edge mode: start inserting a point on the selected edge nearest the mouse. */
+  startInsert() {
+    if (store.selMode !== 'edge' || !store.selEdges.size) {
+      this.onStatus('Insert a point: edge mode (2), select an edge, then press T.');
+      return;
+    }
+    if (this.xform) this.cancelTransform();
+    const ids = editableIds();
+    let best = null;
+    for (const { kind, o } of allObjects()) {
+      if (!ids.has(o.id)) continue;
+      for (const e of edgesOf(kind, o)) {
+        if (!store.selEdges.has(e.key)) continue;
+        const path = e.path ?? [[e.ax, e.az], [e.bx, e.bz]];
+        const hit = projectOnPath(path, this.mouse.x, this.mouse.z);
+        if (!best || hit.d < best.hit.d) best = { kind, o, e, path, hit };
+      }
+    }
+    if (!best) return this.onStatus('The selected edges belong to no editable object.');
+    this.insert = { kind: best.kind, id: best.o.id, edge: best.e, path: best.path, x: best.hit.x, z: best.hit.z };
+    this.onStatus('Insert a point: move the mouse along the edge, click or Enter keeps it, Esc cancels.');
+    this.requestDraw();
+  }
+
+  /** The point slides along the edge under the mouse. */
+  moveInsert(pos) {
+    const ins = this.insert;
+    const hit = projectOnPath(ins.path, pos.x, pos.z);
+    // not right on the ends (a point on top of an existing one)
+    const ends = [ins.path[0], ins.path[ins.path.length - 1]];
+    if (ends.some((q) => Math.hypot(q[0] - hit.x, q[1] - hit.z) < 0.5)) return;
+    ins.x = hit.x;
+    ins.z = hit.z;
+    this.requestDraw();
+  }
+
+  finishInsert() {
+    const ins = this.insert;
+    this.insert = null;
+    const obj = listOf(ins.kind).find((o) => o.id === ins.id);
+    if (!obj) return;
+    const r1 = (v) => Math.round(v * 10) / 10;
+    const [x, z] = [r1(ins.x), r1(ins.z)];
+    store.selEdges.clear();
+    if (ins.kind === 'cave') {
+      // split the tunnel: a new chamber on it (height and radius in between), two tunnels
+      const ti = Number(ins.edge.key.split('/').pop());
+      const t = obj.tunnels[ti];
+      const a = obj.nodes.find((n) => n.id === t.from);
+      const b = obj.nodes.find((n) => n.id === t.to);
+      const len2 = (b.p[0] - a.p[0]) ** 2 + (b.p[2] - a.p[2]) ** 2;
+      const along = (q) => (len2 ? ((q[0] - a.p[0]) * (b.p[0] - a.p[0]) + (q[2] - a.p[2]) * (b.p[2] - a.p[2])) / len2 : 0.5);
+      const f = Math.min(1, Math.max(0, along([x, 0, z])));
+      const ids = new Set(obj.nodes.map((n) => n.id));
+      let k = obj.nodes.length + 1;
+      while (ids.has(`n${k}`)) k++;
+      const id = `n${k}`;
+      edit(() => {
+        obj.nodes.push({ id, p: [x, r1(a.p[1] + (b.p[1] - a.p[1]) * f), z], r: r1(a.r + (b.r - a.r) * f) });
+        const via = t.via ?? [];
+        const first = via.filter((v) => along(v) < f);
+        const second = via.filter((v) => along(v) >= f);
+        obj.tunnels.splice(ti, 1, { from: t.from, to: id, ...(first.length ? { via: first } : {}) }, { from: id, to: t.to, ...(second.length ? { via: second } : {}) });
+      });
+      store.selEdges.add(`cave/${obj.id}/tunnel/${ti}`);
+      store.selEdges.add(`cave/${obj.id}/tunnel/${ti + 1}`);
+      this.onStatus(`Chamber ${id} added (tunnel split). T again for another point, Ctrl+Z undoes it.`);
+    } else {
+      const list = obj.polygon ? 'polygon' : 'points';
+      const pts = obj[list];
+      const i = Number(ins.edge.key.split('/').pop().split('-')[0]);
+      edit(() => pts.splice(i + 1, 0, [x, z]));
+      const n = pts.length;
+      store.selEdges.add(`${ins.kind}/${obj.id}/${list}/${i}-${i + 1}`);
+      store.selEdges.add(`${ins.kind}/${obj.id}/${list}/${i + 1}-${(i + 2) % n}`);
+      this.onStatus('Point added. T again for another one, Ctrl+Z undoes it.');
+    }
+    emit('selection');
+    this.requestDraw();
+  }
+
+  cancelInsert() {
+    this.insert = null;
+    this.onStatus('Cancelled.');
+    this.requestDraw();
+  }
+
+  drawInsert() {
+    const ins = this.insert;
+    if (!ins) return;
+    const { ctx } = this;
+    const dpr = devicePixelRatio;
+    ctx.strokeStyle = INSERT;
+    ctx.lineWidth = 3 * dpr;
+    ctx.beginPath();
+    ins.path.forEach(([x, z], k) => {
+      const [sx, sy] = this.toScreen(x, z);
+      if (k) ctx.lineTo(sx, sy);
+      else ctx.moveTo(sx, sy);
+    });
+    ctx.stroke();
+    this.dot(ins.x, ins.z, 6 * dpr, INSERT);
   }
 
   // ------------------------------------------------------------ mouse
@@ -836,6 +1004,8 @@ export class MapView {
       return;
     }
     if (e.button !== 0) return;
+    if (this.insert) return this.finishInsert(); // T: the click keeps the inserted point
+    if (this.branch) return this.finishBranch(); // T on a chamber: the click adds the new one
     if (this.xform) {
       // a running extrusion follows the mouse without a button held: a click confirms it
       if (this.xform.modal) this.confirmTransform();
@@ -876,10 +1046,10 @@ export class MapView {
       return;
     }
 
-    // scale: pressing on the x / z arrow scales the selection along that axis only
-    const arrow = store.xtool === 'scale' && modeSet().size ? this.scaleArrowAt(pos) : null;
+    // move / scale: pressing on an axis arrow moves / scales the selection along that axis only (y: height)
+    const arrow = (store.xtool === 'scale' || store.xtool === 'move') && modeSet().size ? this.axisArrowAt(pos) : null;
     if (arrow) {
-      this.startTransform('scale', pos);
+      this.startTransform(store.xtool, pos);
       if (this.xform) this.xform.axis = arrow;
       return;
     }
@@ -909,6 +1079,13 @@ export class MapView {
       // panning also works during an extrusion (right mouse)
       this.view.cx = d.cx - (pos.sx - d.sx) / this.view.scale;
       this.view.cz = d.cz - (pos.sy - d.sy) / this.view.scale;
+      this.requestDraw();
+      return;
+    }
+    if (this.insert) return this.moveInsert(pos);
+    if (this.branch) {
+      this.branch.x = pos.x;
+      this.branch.z = pos.z;
       this.requestDraw();
       return;
     }
@@ -979,7 +1156,7 @@ export class MapView {
       for (const p of pointsInRect(x0, z0, x1, z1)) {
         if (p.list === 'heights') {
           if (limit && (limit.ids.has(p.id) || limit.desc.has(p.id))) found.add(p.key);
-        } else if ((p.kind === 'cave' && (p.list === 'nodes' || p.list === 'entrances')) || p.list === 'pos') take(p.id);
+        } else if ((p.kind === 'cave' && p.list === 'nodes') || p.list === 'pos') take(p.id);
       }
     }
     for (const k of found) {
@@ -989,34 +1166,6 @@ export class MapView {
     if (!set.size) select(null);
     else emit('selection');
     this.onStatus(`${set.size} selected.`);
-  }
-
-  onDouble(e) {
-    const t = store.tool;
-    if (t.name === 'draw') {
-      // the two clicks of the double-click already added the same point twice
-      t.points.pop();
-      this.finishDraw();
-      return;
-    }
-    if (this.xform || store.xtool !== 'select') return;
-    // double-click on an edge of a selected area or path: insert a vertex there
-    const pos = this.eventPos(e);
-    const ids = editableIds();
-    const hit = nearestEdge(pos.x, pos.z, this.px(6), { filter: (ed) => ed.kind !== 'cave' && ids.has(ed.id) });
-    if (!hit) return;
-    const obj = listOf(hit.kind).find((o) => o.id === hit.id);
-    const pts = obj.polygon ?? obj.points;
-    const list = obj.polygon ? 'polygon' : 'points';
-    const i = Number(hit.key.split('/').pop().split('-')[0]);
-    edit(() => pts.splice(i + 1, 0, [Math.round(pos.x), Math.round(pos.z)]));
-    // indices after the new point shifted: select just the new point
-    store.selMode = 'vertex';
-    store.selVertices.clear();
-    store.selVertices.add(pointKey(hit.kind, hit.id, list, i + 1));
-    store.pivot = null;
-    select({ kind: hit.kind, id: hit.id, part: { type: 'vertex', index: i + 1 } });
-    this.onStatus('Point inserted (switched to vertex mode).');
   }
 
   onWheel(e) {
@@ -1092,6 +1241,8 @@ export class MapView {
       pivot: /** @type {number[]} */ (pivot()),
       startPivot: store.pivot,
       mouse0: [start.x, start.z],
+      screen0: start.sy, // the y arrow drags in screen pixels
+      startHeights: new Map(heightKeys().map((k) => [k, getHeight(k)])),
       axis: null,
       moved: false,
       text: '',
@@ -1109,6 +1260,17 @@ export class MapView {
     const [m0x, m0z] = t.mouse0;
     const snap = this.ctrl;
     let fn;
+    if (t.type === 'move' && t.axis === 'y') {
+      // height only: up on screen = higher
+      let dh = (t.screen0 - pos.sy) * (HEIGHT_PER_PX / devicePixelRatio);
+      dh = snap ? Math.round(dh) : Math.round(dh * 10) / 10;
+      t.moved = true;
+      t.text = `height ${dh >= 0 ? '+' : ''}${dh} m`;
+      edit(() => {
+        for (const [k, h0] of t.startHeights) setHeight(k, Math.round((h0 + dh) * 10) / 10);
+      }, { coalesce: true });
+      return;
+    }
     if (t.type === 'move') {
       let dx = pos.x - m0x;
       let dz = pos.z - m0z;
@@ -1181,12 +1343,6 @@ export class MapView {
     const t = this.xform;
     if (!t) return;
     this.xform = null;
-    if (t.extrude) {
-      hooks.settle();
-      this.onStatus(`Chamber ${t.extrude.id} added. T again to continue the tunnel, Ctrl+Z undoes it.`);
-      emit('world');
-      return;
-    }
     if (!t.moved) {
       store.undo.pop(); // just a click: nothing changed, no undo step
       return;
@@ -1203,20 +1359,13 @@ export class MapView {
     if (!t) return;
     this.xform = null;
     this.drag = null;
-    if (t.extrude) {
-      // take the new chamber and its tunnel away again, and go back to the chamber we started from
-      undo();
-      store.redo.pop();
-      selectNewPoint('cave', t.extrude.cave, 'nodes', t.extrude.from);
-      this.onStatus('Cancelled.');
-      return;
-    }
     if (t.moved) {
       edit(() => {
         for (const k of t.keys) {
           const [x, z] = /** @type {number[]} */ (t.startPos.get(k));
           setPoint(k, x, z);
         }
+        for (const [k, h0] of t.startHeights ?? []) setHeight(k, h0);
       }, { coalesce: true });
     }
     store.undo.pop(); // nothing changed: drop the undo step taken at the start
@@ -1230,7 +1379,7 @@ export class MapView {
     if (this.xform) this.cancelTransform();
     select(null);
     setTool({ name: 'draw', kind, points: [], parent });
-    this.onStatus(`New ${kind}: click to place points. Enter, double-click or clicking the first point finishes. Esc cancels.`);
+    this.onStatus(`New ${kind}: click to place points. Enter or clicking the first point finishes. Esc cancels.`);
   }
 
   finishDraw() {
@@ -1311,15 +1460,19 @@ export class MapView {
       selectWhole('empty', id);
       this.onStatus(`Created ${id}${parent ? ` under ${parent}` : ''}. Parent other objects to it to move them together.`);
     } else if (name === 'placeCave') {
+      // a chamber under the click and one above the ground beside it: their tunnel crosses the ground = the entrance
       const id = uniqueId('cave');
       const ground = this.groundAt(x, z);
+      const outGround = this.groundAt(x - 15, z);
       edit(() =>
         listOf('cave').push({
           id,
           seed: Math.floor(Math.random() * 1_000_000),
-          nodes: [{ id: 'n1', p: [x + 10, Math.round(ground - 6), z], r: 5 }],
-          tunnels: [],
-          entrances: [{ node: 'n1', at: [x, z], r: 3 }],
+          nodes: [
+            { id: 'n1', p: [x, Math.round(ground - 8), z], r: 5 },
+            { id: 'n2', p: [x - 15, Math.round(outGround + 6), z], r: 3 },
+          ],
+          tunnels: [{ from: 'n1', to: 'n2' }],
           roughness: { amplitude: 0.8, scale: 3 },
           ...(store.tool.parent ? { parent: store.tool.parent } : {}),
         }),
@@ -1327,16 +1480,7 @@ export class MapView {
       setTool({ name: 'select' });
       selectWhole('cave', id);
       select({ kind: 'cave', id, part: { type: 'node', index: 0 } });
-      this.onStatus(`Created ${id} with an entrance and its first chamber. Use "+ chamber" to grow it.`);
-    } else if (name === 'addEntrance') {
-      const node = sel?.kind === 'cave' && sel.part?.type === 'node' && obj ? obj.nodes[sel.part.index] : null;
-      if (!obj || !node) return setTool({ name: 'select' });
-      edit(() => {
-        obj.entrances ??= [];
-        obj.entrances.push({ node: node.id, at: [x, z], r: 3 });
-      });
-      setTool({ name: 'select' });
-      selectNewPoint('cave', obj.id, 'entrances', obj.entrances.length - 1);
+      this.onStatus(`Created ${id}: a chamber and a tunnel up to an outside chamber (the entrance is where the tunnel meets the ground). Edge mode (2) + T adds chambers on tunnels.`);
     } else if (name === 'connect') {
       const node = sel?.kind === 'cave' && sel.part?.type === 'node' && obj ? obj.nodes[sel.part.index] : null;
       const target = nearestPoint(pos.x, pos.z, this.px(HANDLE), { withRadius: true, filter: (p) => p.kind === 'cave' && p.list === 'nodes' && p.id === obj?.id });
@@ -1364,6 +1508,23 @@ export class MapView {
     const ctrl = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
 
+    if (this.insert) {
+      // inserting a point (T): Enter keeps it, Esc cancels
+      if (e.key === 'Escape') this.cancelInsert();
+      else if (e.key === 'Enter') this.finishInsert();
+      e.preventDefault();
+      return;
+    }
+    if (this.branch) {
+      // a new chamber (T): Enter adds it, Esc cancels
+      if (e.key === 'Escape') {
+        this.branch = null;
+        this.onStatus('Cancelled.');
+        this.requestDraw();
+      } else if (e.key === 'Enter') this.finishBranch();
+      e.preventDefault();
+      return;
+    }
     if (this.xform) {
       // while dragging a transform
       if (e.key === 'Escape') this.cancelTransform();
@@ -1398,7 +1559,8 @@ export class MapView {
     } else if (!ctrl && (key === '1' || key === '2' || key === '3')) {
       this.setSelMode(/** @type {const} */ (['object', 'edge', 'vertex'])[Number(key) - 1]);
     } else if (!ctrl && key === 't') {
-      this.extrudeChamber();
+      if (store.selMode === 'vertex') this.startBranch();
+      else this.startInsert();
     } else if (!ctrl && !e.altKey && key === 'v') {
       const n = toggleSharp();
       this.onStatus(n ? `${n} point(s): ${n && sharpState().all ? 'sharp corner' : 'smooth curve'}. V toggles, Ctrl+Z undoes it.` : 'Select area or line points first (vertex mode, 3), then V makes them sharp corners or smooth again.');
@@ -1425,7 +1587,7 @@ export class MapView {
 // ------------------------------------------------------------ selecting / deleting (also used by the panels)
 
 /**
- * A point was just created (cave chamber, entrance): it becomes the selection instead of whatever was
+ * A point was just created (cave chamber): it becomes the selection instead of whatever was
  * selected before (in object mode its object stays selected), and the active part for the panel.
  */
 function selectNewPoint(kind, id, list, index) {
@@ -1523,7 +1685,7 @@ export function toggleSharp(force) {
   return keys.length;
 }
 
-const MIN_POINTS = { polygon: 3, points: 2, heights: 1, nodes: 1, entrances: 0 };
+const MIN_POINTS = { polygon: 3, points: 2, heights: 1, nodes: 1 };
 
 /** Delete key: selected objects (object mode), points (vertex mode) or tunnels (edge mode). */
 export function deleteSelected(onStatus) {
@@ -1584,7 +1746,6 @@ export function deleteSelected(onStatus) {
           removed++;
           if (g.list === 'nodes') {
             o.tunnels = (o.tunnels ?? []).filter((t) => t.from !== gone.id && t.to !== gone.id);
-            o.entrances = (o.entrances ?? []).filter((en) => en.node !== gone.id);
           }
         }
       }
@@ -1627,7 +1788,7 @@ export function deleteActive(onStatus, { whole = false } = {}) {
   if (!sel || !obj) return;
   if (sel.part && !whole) {
     const arr = partArray(obj, sel.part.type);
-    const min = { vertex: sel.kind === 'line' ? 2 : 3, height: 1, node: 1, entrance: 0 }[sel.part.type];
+    const min = { vertex: sel.kind === 'line' ? 2 : 3, height: 1, node: 1 }[sel.part.type];
     if (arr.length <= min) {
       onStatus(`Can't delete: a ${sel.kind} needs at least ${min} ${sel.part.type === 'height' ? 'height point' : sel.part.type}(s).`);
       return;
@@ -1636,7 +1797,6 @@ export function deleteActive(onStatus, { whole = false } = {}) {
       const [removed] = arr.splice(sel.part.index, 1);
       if (sel.part.type === 'node') {
         obj.tunnels = (obj.tunnels ?? []).filter((t) => t.from !== removed.id && t.to !== removed.id);
-        obj.entrances = (obj.entrances ?? []).filter((en) => en.node !== removed.id);
       }
     });
     store.selVertices.clear();
@@ -1650,4 +1810,46 @@ export function deleteActive(onStatus, { whole = false } = {}) {
     select(null);
     onStatus(`Deleted ${sel.id}. Ctrl+Z brings it back.`);
   }
+}
+
+/**
+ * Closest point on a polyline ([x, z] points) to (x, z).
+ * @returns {{ x: number, z: number, d: number }}
+ */
+function projectOnPath(path, x, z) {
+  let best = { x: path[0][0], z: path[0][1], d: Infinity };
+  for (let i = 0; i + 1 < path.length; i++) {
+    const [ax, az] = path[i];
+    const [bx, bz] = path[i + 1];
+    const l2 = (bx - ax) ** 2 + (bz - az) ** 2;
+    const t = l2 ? Math.min(1, Math.max(0, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / l2)) : 0;
+    const px = ax + (bx - ax) * t;
+    const pz = az + (bz - az) * t;
+    const d = Math.hypot(px - x, pz - z);
+    if (d < best.d) best = { x: px, z: pz, d };
+  }
+  return best;
+}
+
+/** Selected points that have a height the move tool's y arrow changes: cave chambers, area height points (only). */
+function heightKeys() {
+  const keys = transformKeys();
+  const ok = keys.length > 0 && keys.every((k) => {
+    const { kind, list } = parseKey(k);
+    return (kind === 'cave' && list === 'nodes') || (kind === 'area' && list === 'heights');
+  });
+  return ok ? keys : [];
+}
+
+function getHeight(key) {
+  const { kind, id, list, index } = parseKey(key);
+  const o = listOf(kind).find((x) => x.id === id);
+  return list === 'nodes' ? o.nodes[index].p[1] : o.heights[index][2];
+}
+
+function setHeight(key, h) {
+  const { kind, id, list, index } = parseKey(key);
+  const o = listOf(kind).find((x) => x.id === id);
+  if (list === 'nodes') o.nodes[index].p[1] = h;
+  else o.heights[index][2] = h;
 }

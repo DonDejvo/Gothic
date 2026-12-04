@@ -2,7 +2,7 @@
 //
 // A point = one editable 2D position, addressed by a key string:
 //   "<kind>/<id>/<list>/<index>"   e.g. "area/valley_floor/polygon/3", "cave/cave_hill/nodes/0"
-// lists: polygon (areas), points (lines), heights (areas), nodes + entrances (caves),
+// lists: polygon (areas), points (lines), heights (areas), nodes (caves),
 //        via.<t> (bend points of cave tunnel t), pos (lights, player, empties)
 //
 // Parenting: any object may have `parent` = id of another object (ids are unique across kinds).
@@ -44,7 +44,6 @@ export function pointsOf(kind, o) {
   else if (kind === 'cave') {
     add('nodes', o.nodes, (n) => [n.p[0], n.p[2]]);
     o.nodes.forEach((n, i) => (out[i].r = n.r)); // chambers are circles: clicking anywhere on one counts
-    add('entrances', o.entrances, (e) => e.at);
     (o.tunnels ?? []).forEach((t, ti) => add(`via.${ti}`, t.via, (v) => [v[0], v[2]]));
   }
   return out;
@@ -124,7 +123,6 @@ export function getPoint(key) {
   if (list === 'heights') return o.heights?.[index] ? [o.heights[index][0], o.heights[index][1]] : null;
   if (list === 'pos') return o.p ? [o.p[0], o.p[2]] : null;
   if (list === 'nodes') return o.nodes?.[index] ? [o.nodes[index].p[0], o.nodes[index].p[2]] : null;
-  if (list === 'entrances') return o.entrances?.[index] ? [...o.entrances[index].at] : null;
   if (list.startsWith('via.')) {
     const v = o.tunnels?.[Number(list.slice(4))]?.via?.[index];
     return v ? [v[0], v[2]] : null;
@@ -143,7 +141,6 @@ export function setPoint(key, x, z) {
   else if (list === 'heights') o.heights[index] = [x, z, o.heights[index][2]];
   else if (list === 'pos') o.p = [x, o.p[1], z];
   else if (list === 'nodes') o.nodes[index].p = [x, o.nodes[index].p[1], z];
-  else if (list === 'entrances') o.entrances[index].at = [x, z];
   else if (list.startsWith('via.')) {
     const v = o.tunnels[Number(list.slice(4))].via[index];
     o.tunnels[Number(list.slice(4))].via[index] = [x, v[1], z];
@@ -161,7 +158,7 @@ export const isChildPointKey = (key) => key.split('/').length === 4;
 
 /** The part type the properties panel uses for a point list. */
 export function partTypeOf(list) {
-  return { polygon: 'vertex', points: 'vertex', heights: 'height', nodes: 'node', entrances: 'entrance' }[list] ?? null;
+  return { polygon: 'vertex', points: 'vertex', heights: 'height', nodes: 'node' }[list] ?? null;
 }
 
 // ---------------------------------------------------------------- spatial index
@@ -191,13 +188,6 @@ function getIndex() {
       edges.insert({ ...e, kind, id: o.id }, Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs));
     };
     for (const e of edgesOf(kind, o)) addEdge(e);
-    if (kind === 'cave') {
-      const nodes = new Map(o.nodes.map((n) => [n.id, n]));
-      (o.entrances ?? []).forEach((en, i) => {
-        const n = nodes.get(en.node);
-        if (n) addEdge({ key: `cave/${o.id}/link/${i}`, objectOnly: true, ax: en.at[0], az: en.at[1], bx: n.p[0], bz: n.p[2] });
-      });
-    }
   }
   index = { points, edges };
   return index;

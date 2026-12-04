@@ -12,6 +12,10 @@ export class Input {
   /** @param {HTMLElement} element  the canvas */
   constructor(element) {
     this.element = element;
+    /** false = ignore keys (e.g. the game is stopped and the editor has the keyboard) */
+    this.enabled = true;
+    this.abort = new AbortController();
+    const signal = this.abort.signal;
     this.keys = new Set();
     /** keys pressed since the last wasPressed() check (a tap shorter than a frame still counts) */
     this.pressed = new Set();
@@ -26,27 +30,41 @@ export class Input {
     this.stickKnob = makeCircle(STICK_RADIUS, 'rgba(255,255,255,0.35)');
 
     addEventListener('keydown', (e) => {
-      if (e.target instanceof HTMLInputElement) return;
+      if (!this.enabled || /** @type {HTMLElement} */ (e.target).closest?.('input, select, textarea')) return;
       this.keys.add(e.code);
       if (!e.repeat) this.pressed.add(e.code);
-    });
-    addEventListener('keyup', (e) => this.keys.delete(e.code));
-    addEventListener('blur', () => this.keys.clear());
+    }, { signal });
+    addEventListener('keyup', (e) => this.keys.delete(e.code), { signal });
+    addEventListener('blur', () => this.keys.clear(), { signal });
 
     element.addEventListener('click', () => {
       if (document.pointerLockElement !== element) element.requestPointerLock?.();
-    });
+    }, { signal });
     addEventListener('mousemove', (e) => {
       if (document.pointerLockElement !== element) return;
       this.lookX += e.movementX * MOUSE_SENSITIVITY;
       this.lookY += e.movementY * MOUSE_SENSITIVITY;
-    });
+    }, { signal });
 
-    const opts = { passive: false };
+    const opts = { passive: false, signal };
     element.addEventListener('touchstart', (e) => this.onTouchStart(e), opts);
     element.addEventListener('touchmove', (e) => this.onTouchMove(e), opts);
     element.addEventListener('touchend', (e) => this.onTouchEnd(e), opts);
     element.addEventListener('touchcancel', (e) => this.onTouchEnd(e), opts);
+  }
+
+  /** Forget held keys and pending look / presses (when the game starts or stops). */
+  reset() {
+    this.keys.clear();
+    this.pressed.clear();
+    this.lookX = this.lookY = 0;
+  }
+
+  /** Remove the event listeners and the touch stick. */
+  dispose() {
+    this.abort.abort();
+    this.stickBase.remove();
+    this.stickKnob.remove();
   }
 
   /** Call once per frame before reading `move`. */

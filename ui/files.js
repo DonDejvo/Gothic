@@ -1,4 +1,4 @@
-// Loading and saving content/ files from the tools (through the dev server, see tools/vite-save-plugin.js).
+// Loading and saving files of the open project from the tools (through the engine backend, server/api.js).
 
 /** @param {string} url  e.g. '/recipes/textures.json' */
 export async function loadJson(url) {
@@ -25,10 +25,10 @@ export async function loadBytes(url) {
 }
 
 /**
- * @param {string} path  relative to content/, e.g. 'assets/textures/grass_meadow.albedo.png'
+ * @param {string} path  relative to the project folder, e.g. 'assets/textures/grass_meadow.albedo.png'
  * @param {string | Uint8Array} data
  */
 export async function saveFile(path, data) {
-  const res = await fetch(`/__save?path=${encodeURIComponent(path)}`, { method: 'POST', body: data });
-  if (!res.ok) throw new Error(`saving ${path} failed: ${await res.text()}`);
+  const res = await fetch(`/api/save?path=${encodeURIComponent(path)}`, { method: 'POST', body: data });
+  if (!res.ok) throw new Error(`saving ${path} failed: ${(await res.json().catch(() => ({}))).error ?? res.status}`);
 }

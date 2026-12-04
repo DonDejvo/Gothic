@@ -8,6 +8,7 @@
 
 import { createShaderModule } from '../../engine/gpu/shaders.js';
 import { encodePng } from '../../engine/io/png.js';
+import { encodeKtx2 } from '../ktx2.js';
 
 export const IMPOSTOR_VIEWS = 9;
 export const IMPOSTOR_COLUMNS = 9;
@@ -72,22 +73,28 @@ export class ImpostorBaker {
       depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'greater' },
     });
     this.sampler = device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear' });
-    this.views = device.createBuffer({ size: IMPOSTOR_VIEWS * SLOT, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    const make = (format, usage) => device.createTexture({ size: [IMPOSTOR_WIDTH, IMPOSTOR_HEIGHT], format, usage });
-    this.color = make('rgba8unorm', GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC);
-    this.normal = make('rgba8unorm', GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC);
-    this.depth = make('depth32float', GPUTextureUsage.RENDER_ATTACHMENT);
+    this.views = device.createBuffer({ label: 'impostor bake views', size: IMPOSTOR_VIEWS * SLOT, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    const make = (format, usage, label) => device.createTexture({ label, size: [IMPOSTOR_WIDTH, IMPOSTOR_HEIGHT], format, usage });
+    this.color = make('rgba8unorm', GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC, 'impostor bake color');
+    this.normal = make('rgba8unorm', GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC, 'impostor bake normal');
+    this.depth = make('depth32float', GPUTextureUsage.RENDER_ATTACHMENT, 'impostor bake depth');
   }
 
   /**
    * @param {import('../../engine/io/mesh.js').MeshData} mesh  object mesh (model space)
    * @param {number[]} sphere  bounding sphere: center xyz, radius
    * @param {{ albedo: GPUTexture, normal: GPUTexture }} textures  the object texture arrays (layers as in the mesh)
-   * @returns {Promise<{ color: Uint8Array, normal: Uint8Array }>}  PNG files
+   * @returns {Promise<{ color: Uint8Array, normal: Uint8Array, colorKtx2: Uint8Array, normalKtx2: Uint8Array }>}  PNG files +
+   *   their compressed .ktx2 twins (what the game loads, gen/ktx2.js)
    */
   async bake(mesh, sphere, textures) {
     const raw = await this.bakeRaw(mesh, sphere, textures);
-    return { color: await encodePng(IMPOSTOR_WIDTH, IMPOSTOR_HEIGHT, raw.color), normal: await encodePng(IMPOSTOR_WIDTH, IMPOSTOR_HEIGHT, raw.normal) };
+    return {
+      color: await encodePng(IMPOSTOR_WIDTH, IMPOSTOR_HEIGHT, raw.color),
+      normal: await encodePng(IMPOSTOR_WIDTH, IMPOSTOR_HEIGHT, raw.normal),
+      colorKtx2: await encodeKtx2(raw.color, IMPOSTOR_WIDTH, IMPOSTOR_HEIGHT),
+      normalKtx2: await encodeKtx2(raw.normal, IMPOSTOR_WIDTH, IMPOSTOR_HEIGHT),
+    };
   }
 
   /** Like bake, but the raw RGBA bytes (IMPOSTOR_WIDTH x IMPOSTOR_HEIGHT x 4 each, rows top to bottom). */
@@ -101,10 +108,10 @@ export class ImpostorBaker {
       data.set([...d, 0, ...b.right, 0, ...b.up, 0, ...sphere], (v * SLOT) / 4);
     }
     device.queue.writeBuffer(this.views, 0, data);
-    const vertex = device.createBuffer({ size: mesh.vertexData.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+    const vertex = device.createBuffer({ label: 'impostor bake mesh', size: mesh.vertexData.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
     device.queue.writeBuffer(vertex, 0, mesh.vertexData);
     const indexBytes = Math.ceil(mesh.indices.byteLength / 4) * 4;
-    const index = device.createBuffer({ size: indexBytes, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
+    const index = device.createBuffer({ label: 'impostor bake indices', size: indexBytes, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
     const padded = new Uint8Array(indexBytes);
     padded.set(new Uint8Array(mesh.indices.buffer, mesh.indices.byteOffset, mesh.indices.byteLength));
     device.queue.writeBuffer(index, 0, padded);
@@ -149,7 +156,7 @@ export class ImpostorBaker {
   async read(texture) {
     const { device } = this;
     const row = IMPOSTOR_WIDTH * 4; // 2304 = 9 * 256: a multiple of 256, as copies need
-    const buffer = device.createBuffer({ size: row * IMPOSTOR_HEIGHT, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    const buffer = device.createBuffer({ label: 'impostor bake readback', size: row * IMPOSTOR_HEIGHT, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
     const encoder = device.createCommandEncoder();
     encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: row }, [IMPOSTOR_WIDTH, IMPOSTOR_HEIGHT]);
     device.queue.submit([encoder.finish()]);

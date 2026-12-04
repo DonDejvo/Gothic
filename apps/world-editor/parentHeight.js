@@ -87,11 +87,6 @@ export function caveHeightAt(cave, x, z, groundAt) {
     const b = node.get(t.to);
     if (a && b) lines.push([a.p, ...(t.via ?? []), b.p]);
   }
-  for (const e of cave.entrances ?? []) {
-    const a = node.get(e.node);
-    const g = groundAt(e.at[0], e.at[1]);
-    if (a && Number.isFinite(g)) lines.push([a.p, [e.at[0], g, e.at[1]]]);
-  }
   let best = Infinity;
   let y = NaN;
   for (const pts of lines) {

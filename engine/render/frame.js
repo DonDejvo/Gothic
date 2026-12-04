@@ -1,6 +1,6 @@
 // Per-frame uniform buffer (bind group 0 for every pipeline). Layout = engine/shaders/common/frame.wgsl.
 
-const FLOATS = 16 + 12 * 4; // one mat4 + twelve vec4
+const FLOATS = 16 + 13 * 4; // one mat4 + thirteen vec4
 
 export class FrameUniforms {
   /** @param {GPUDevice} device */
@@ -34,9 +34,12 @@ export class FrameUniforms {
     });
     this.horizonSampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
     // no horizon map yet: 1 x 1 "nothing in the way anywhere"
-    const empty = () => device.createTexture({ size: [1, 1], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING });
+    const empty = () => device.createTexture({ label: 'horizon map (none yet)', size: [1, 1], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING });
     this.horizonTextures = [empty(), empty()];
     this.horizonSpacing = 0;
+    /** the heightmap texture's scale (r16uint): meters = heightLo + value * heightStep (set by the renderer) */
+    this.heightLo = 0;
+    this.heightStep = 1;
     this.makeBindGroup();
 
     // Fixed afternoon light until the day/night cycle exists. Linear color values.
@@ -46,6 +49,8 @@ export class FrameUniforms {
     this.skyHorizon = [0.62, 0.68, 0.74];
     this.fog = [0.0009, 0.012, 20]; // density per meter, height falloff per meter, base height
     this.stars = 0; // 0..1, set from the day cycle
+    /** graphics setting "terrain render distance": the fog closes in completely by then (no visible world edge) */
+    this.viewDistance = 4000;
     /** set by WaterPass: water surface height above the camera position, or null (not under water) */
     this.waterAbove = /** @type {((p: ArrayLike<number>) => number | null) | null} */ (null);
     /** this frame: surface height of the water the camera is in, or null */
@@ -55,7 +60,7 @@ export class FrameUniforms {
   /**
    * @param {import('../camera/camera.js').Camera} camera
    * @param {number} time
-   * @param {{ showLevels: boolean, showGrid: boolean, flatColors?: boolean }} debug
+   * @param {{ showLevels: boolean, showGrid: boolean, flatColors?: boolean, linesFrom?: number, linesTo?: number }} debug
    */
   update(camera, time, debug) {
     const d = this.data;
@@ -72,11 +77,16 @@ export class FrameUniforms {
     d[52] = debug.showLevels ? 1 : 0;
     d[53] = debug.showGrid ? 1 : 0;
     d[54] = debug.flatColors ? 1 : 0;
+    d[55] = this.viewDistance;
     this.underwater = this.waterAbove?.(camera.position) ?? null;
     d[56] = this.underwater !== null ? 1 : 0;
     d[57] = this.underwater ?? 0;
     d[60] = this.horizonSpacing;
     d[61] = this.horizonSpacing > 0 ? 1 : 0;
+    d[62] = this.heightLo;
+    d[63] = this.heightStep;
+    d[64] = debug.linesFrom ?? 0;
+    d[65] = debug.linesTo ?? 1e9;
     this.device.queue.writeBuffer(this.buffer, 0, d);
   }
 
@@ -100,8 +110,8 @@ export class FrameUniforms {
   setHorizon(map) {
     if (!map) return;
     for (const t of this.horizonTextures) t.destroy();
-    this.horizonTextures = [map.a, map.b].map((data) => {
-      const t = this.device.createTexture({ label: 'horizon map', size: [map.width, map.height], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+    this.horizonTextures = [map.a, map.b].map((data, k) => {
+      const t = this.device.createTexture({ label: `horizon map (directions ${k * 4}-${k * 4 + 3})`, size: [map.width, map.height], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
       this.device.queue.writeTexture({ texture: t }, data, { bytesPerRow: map.width * 4 }, [map.width, map.height]);
       return t;
     });

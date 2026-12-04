@@ -11,6 +11,38 @@ Master's student in computer graphics. I know the basics (pipeline, shaders, sha
 Explain things plainly: no unexplained abbreviations or formulas, and give concrete examples.
 Don't propose redundant work (e.g. the same test done on both CPU and GPU).
 
+## Engine and projects (user decision)
+- The codebase = the **engine** (runtime + tools + Node backend). The data = a **project**: a folder anywhere on
+  disk with `project.json`, `recipes/`, `assets/` (docs/formats.md section 0). No project data in the engine repo;
+  the local Gothic project lives in git-ignored `projects/gothic/`. New projects copy `templates/default/`
+  (starter libraries + one-area world; the tests validate these recipes).
+- Node backend (`server/api.js`): one open project; serves its `/assets/...` `/recipes/...`, `POST /api/save`,
+  `/api/state` (engine state in git-ignored `.engine/state.json`: open project, recent list, last tool, graphics
+  settings, per-tool view state), `/api/fs` (folder browser), `/api/project/open|new`, `/api/build` (501: Build
+  Game not implemented yet). Used by Vite in dev (`server/vitePlugin.js`) and by `server/main.js` (`npm start`,
+  serves `dist/`). Everything but reading project files / state: localhost only.
+- Engine UI = ONE page (`index.html` + `apps/engine/`), neutral dark theme (`ui/tool.css` variables): File menu
+  (New Project, Open Project, Open Recent, Save, Build Game), Window menu (show / hide the shown tool's
+  windows), tabs (World Editor, Texture Lab, Model Lab, Settings page); File > Save shows * when unsaved (Ctrl+S). Tools are modules
+  `mount(root, ctx)` -> { save, isModified, show, hide }, mounted on first open and kept alive; markup in
+  `apps/<tool>/view.html`, CSS scoped under the tool's root class (`.tool-world-editor`, `.lab`, `.tool-model-lab`).
+  Tools look up elements inside their root (`$` = root.querySelector), never globally; one shared GPU device.
+- Windows = dock layout (user decision, `ui/dock.js`, `ctx.createDock`): columns split into rows (cells), no
+  overlap, sizes are shares that always fill the area; several windows in a cell = pills; drag a pill onto a cell's
+  middle (join) or edge (new row / column); splitters resize. Closing deletes the empty cell / column (space goes to
+  the neighbors); reopening = old cell, else new row in its old column, else new column; empty layout = whole area. Each tool's layout is remembered in engine state `layouts.<tool>`.
+  World Editor: Hierarchy, Viewport (select-mode/tool toolbar inside, hidden while playing), Details. Labs: list,
+  Preview, Parameters. Engine windows in every tool (one instance, moved into the shown tool, `apps/engine/main.js`
+  createEngineWindows): Texture Viewer (list left, several opened textures right), Buffer Viewer, Profiler (records
+  the running game, `engine/game/running.js`; while recording every part of the frame is its own render pass
+  (`renderer.splitPasses`): the GPU can only time whole passes, so normal play keeps them merged).
+- Settings: graphics (render scale, terrain render distance (also caves; caves have no LOD) + LOD (grid detail setting
+  tried and dropped by the user: little gain), object render distance + impostor distance
+  scale, foliage distance, texture quality + impostor quality (top mip levels left out when the world loads: Half =
+  1/4 memory, Quarter = 1/16; ▶ Play reloads when they change); later shadows, dynamic lights) remembered by the engine, edited in
+  File > Settings, same for all projects. Game settings (time of day + speed, walk / fly, fly speed) in memory
+  only, edited in the game (F2). Both in `engine/game/settings.js`.
+
 ## Tech constraints
 - Plain JavaScript (ES modules) + WebGPU only. No WebGL fallback, no game engine.
   Unsupported browser -> show a clear "WebGPU not supported" message.
@@ -21,7 +53,9 @@ Don't propose redundant work (e.g. the same test done on both CPU and GPU).
 - No Web Workers. Heavy generation/baking runs as GPU compute inside the tools.
 
 ## Tooling
-- Vite as dev server + bundler. Dev dependencies: `vite`, `vitest`. Runtime dependency: `@dimforge/rapier3d-compat` (physics, user decision).
+- Vite as dev server + bundler. Dev dependencies: `vite`, `vitest`. Runtime dependency: `@dimforge/rapier3d-compat` (physics, user decision),
+  `ktx2-encoder` 0.6.0 (tools only: Basis Universal encoder, user decision). Copied in: the official Basis Universal
+  transcoder (`engine/vendor/basis/`, from three 0.180.0, Apache-2.0) for the game.
   - `npm run dev` runs `vite --host`, so a phone on the same Wi-Fi opens `http://<pc-ip>:5173`.
     (WebGPU needs a secure context: localhost is fine; for the phone use Vite's HTTPS
     option with a self-signed cert, e.g. `@vitejs/plugin-basic-ssl`.)
@@ -39,13 +73,13 @@ Don't propose redundant work (e.g. the same test done on both CPU and GPU).
 
 ## Content pipeline: tools -> files -> game
 **All formats are specified in `docs/formats.md`. Keep it in sync with the code.**
-Recipes: `content/recipes/{textures,terrain-types,world}.json`. Validator: `gen/recipes/validate.js`.
+Recipes: the project's `recipes/{textures,terrain-types,world,models}.json`. Validator: `gen/recipes/validate.js`.
 
 ### Tool requirements (from the user)
-- Stale detection: recipe hash or generator version differs from `content/assets/manifest.json`.
+- Stale detection: recipe hash or generator version differs from the project's `assets/manifest.json`.
   World editor (user's decision, simpler than per-item steps): exactly TWO whole-world steps,
-  "Build Geometry" (terrain + every cave mesh, written to content/assets) and "Build Lighting" (every
-  static light into the terrain light map + every cave mesh). No partial/mask regeneration, no per-cave export.
+  "Build Geometry" (terrain, caves, objects, water) and "Build Lighting" (every static light into the terrain light
+  map + the cave vertices, + horizon map). No partial/mask regeneration, no per-cave export.
   The texture lab still regenerates single / selected / stale textures.
 - Exact parameters, explicit seeds: same recipe = same output. Nothing random without a seed in the recipe.
 - Textures: a predefined list in `textures.json` (n grass, m rock, ... cave set) covering Gothic-like terrain.
@@ -55,7 +89,9 @@ Recipes: `content/recipes/{textures,terrain-types,world}.json`. Validator: `gen/
 - Terrain generator input = `world.json`: polygon areas with a terrain type (shown as a color) and height
   points; heights interpolated inside each area, then blended between neighbors over `edge` meters;
   gaps get type + height interpolated from neighbors. Lines for paths/rivers. Uses the terrain textures.
-- Caves: graphs (chambers + tunnels) with marked entrances. No cave textures: caves use the terrain
+- Caves: graphs (chambers {id, p, r} + tunnels {from, to, via}; tunnel radius = interpolated between its chambers'; no
+  chamber floor setting; user decisions). Entrances are NOT listed: a tunnel crossing the ground is an entrance, built
+  from its underground end up to the ground crossing; chambers / tunnel parts above the ground are not built. No cave textures: caves use the terrain
   textures of the AREA above them (lines/paths are surface-only), with each type's `underground`
   textures (only grass types -> dirt; moss etc. is fine), + the terrain slope rule for walls/ceilings.
   Stored per vertex at generation time (terrain generator `regionPass`).
@@ -68,24 +104,25 @@ Recipes: `content/recipes/{textures,terrain-types,world}.json`. Validator: `gen/
 - Each tool saves two things:
   1. **Recipe** (JSON): the generator parameters + manual edits, so the asset can be edited and regenerated.
   2. **Exported asset**: the generated result the game loads.
-- Saving from the browser: a dev-only Vite plugin (`tools/vite-save-plugin.js`) accepts
-  `POST /__save?path=...` (localhost only) and writes the file into `content/`. Tools work only through the dev server.
-- `/assets/...` and `/recipes/...` = files in `content/`. In dev the same plugin serves them from disk
-  (no cache; Vite's public folder would miss files created after server start). In builds `content/`
-  is the Vite public folder.
-- Generated assets are committed to git (the game build must not require running the tools).
+- Saving from the browser: the engine backend accepts `POST /api/save?path=...` (localhost only) and writes the
+  file into the open project. Tools work only through the backend (dev server or `npm start`).
+- `/assets/...` and `/recipes/...` = files of the open project, served from disk without caching.
+- Generated assets are stored in the project (a built game must not require running the tools).
 - File formats (simple, no parsing libraries):
   - Height/data maps: raw binary (`.bin`) with a small JSON header (size, format, range).
     Not PNG: browsers decode 16-bit PNG to 8 bits.
   - Color images (materials, impostor atlases): PNG/WebP, uploaded with `copyExternalImageToTexture`.
-    GPU-compressed textures (ASTC/ETC2 via KTX2) later if memory becomes a problem.
+    GPU-compressed (user decision, Basis Universal): every exported texture / impostor atlas also gets a `.ktx2`
+    (UASTC, mipmaps); the game transcodes it to ASTC (phones) / BC7 (desktop) / ETC2 at load (`engine/gpu/ktx2.js`):
+    color + normal arrays 133 MB -> 33 MB. PNG = tools + fallback.
   - Meshes: own binary `.mesh` = header + interleaved vertex data + index data, laid out exactly as the
     GPU buffers, so loading = fetch + one `writeBuffer`. Includes per-vertex baked lighting terms.
   - World object placements: binary array (type, position, rotation, scale) + JSON for named objects.
 
 ## Terrain: heightmap + quadtree
 - Heightmap 2049 x 2049 samples, 1 m apart. Generated in the world editor from `world.json`,
-  exported as `.bin` (u16 with a height range). The game loads it into an `r32float` texture AND keeps
+  exported as `.bin` (u16 with a height range). The game loads it into an `r16uint` texture (the file's own steps;
+  shaders: `heightValue()` in common/frame.wgsl, frame.horizon.zw = lowest height, step) AND keeps
   a CPU `Float32Array` copy for collision, boxes and queries.
 - Vertex shader reads heights with `textureLoad` (exact texel, no filtering). Every grid vertex at
   every level lands on a texel, so GPU heights match the CPU copy exactly.
@@ -141,8 +178,8 @@ GPU:
   own caster list (casters off-screen can throw shadows into view). The same BVH walk then also tests
   each cascade box and outputs one list per cascade. Those lists get LOD only, no Hi-Z
   (camera depth says nothing about whether an object's shadow is visible).
-- Start with terrain-only occluders. Later: two-phase culling (draw last frame's visible objects
-  first, build Hi-Z, test the rest) so huts/rocks/cave walls also occlude.
+- Occluders: the terrain + the cave clusters visible last frame (caves use two-phase culling, see Caves). Later:
+  two-phase for objects too, so huts/rocks also occlude.
 
 ### Impostors
 - Far trees drawn as pre-rendered pictures on quads: an upright quad facing the camera in xz (2 nearest of 8
@@ -151,11 +188,19 @@ GPU:
 - Full mesh closer than `impostorFrom` (trees 120 m), impostor beyond. Crossfade to hide popping: later if needed.
 - Mobile caveat: leaf cut-outs use `discard`, which hurts tile GPUs; keep foliage overdraw low.
 
-### Caves
-- 3D meshes from a density/SDF field (marching cubes / surface nets), generated in the world editor
-  and exported as `.mesh`. Placed as objects in the BVH. Terrain gets a hole at the entrance
-  (hole mask + discard, only on squares that need it).
-- Portals at cave entrances can be added later for stronger culling.
+### Caves (status 6, user decisions)
+- Walls + ceilings (user decisions): multi-level noise (lumps, ribs, bumps), all scaled by the local radius (bigger
+  halls = bigger features), weight walls 0.7, ceilings 1, floors 0 (flat, walkable); ceilings only inward (never higher); caveField.wgsl `wallNoise`.
+- Build Geometry: ONE mesh for all caves from a 1 m "rock" field (user decision: 0.5 m was 4x the terrain detail and too big; more detail on strong GPUs could be generated at runtime later) (below the ground AND outside the cave, the meeting
+  edge rounded over 2 m = the ground bends into each opening); nothing above the ground; NO LOD meshes, no collars,
+  no terrain vertex matching (those broke the terrain LOD before: never force terrain squares to full detail).
+- Openings: the terrain drops pixels by a 2D hole mask (32 m tiles, 0.25 m samples; only squares over such tiles use
+  the discard pipeline); the cave mesh reaches 60 cm further (strip 2 cm under the terrain + a 0.6 m skirt hanging from its edge) and lies on the terrain. Strip vertices
+  (rim weight) follow the terrain AS DRAWN at its current LOD (`drawnHeight` in common/terrainGround.wgsl, from the
+  square covering each hole tile) and use the terrain's look there.
+- Rendering: 64-triangle clusters tagged by chamber / tunnel; two-phase occlusion culling (user decision): last frame's
+  visible clusters are drawn with the terrain, Hi-Z built, every cluster tested, newly visible drawn right away. So
+  inside a cave its walls hide other caves, far parts of the cave and objects outside.
 
 ## Lighting: day/night cycle with baked terms (baked in the tools, exported)
 Final light = `sunColor(t) * sunVisibility * N.L  +  skyColor(t) * skyVisibility  +  localLight * flicker`
@@ -178,16 +223,20 @@ Final light = `sunColor(t) * sunVisibility * N.L  +  skyColor(t) * skyVisibility
 - Status: "Up to date" / "Outdated" (texture/model) or "Needs rebuild" (world steps) / "Not exported" / "Not built",
   "Modified" for unsaved edits. Never internal words (stale, recipe, ok).
 - Mode/tool buttons show the name + shortcut as a `<kbd>` badge (Move [W]); tooltips say "Name (key)".
-- Game debug panel: stat names like engines (FPS, Frame time (CPU), Draw calls, Frustum culled, Occluded, Visible);
+- Game debug panel (F3): stat names like engines (FPS, Frame time (CPU), Draw calls, Frustum culled, Occluded, Visible);
   settings grouped under Camera / Terrain LOD / Culling / Visualize, legends in small text.
 
 ## Rendering defaults
 - Forward rendering, as few render passes as possible.
-- Render resolution = CSS size x min(devicePixelRatio, render scale); render scale = debug panel slider, default 2
+- Render resolution = CSS size x min(devicePixelRatio, render scale); render scale = graphics setting, default 2
   (user decision: 1.5 looked soft on ~3x phone screens).
 - Distance + height fog in every shader (hides far LOD and the world edge).
 - Sky: fullscreen triangle after opaque geometry, only where depth is still the far plane.
-- Debug overlay (plain HTML): FPS, frame time, draw calls, terrain squares, objects
+- In the running game: Debug panel (F3, open by default, `engine/debug/debugPanel.js`): stats (FPS, CPU / GPU ms, GPU memory = tracked textures +
+  buffers summed, JS heap where the browser reports it,
+  vertices, triangles, compute invocations; no fragment count: WebGPU can't) + visualize switches (culling, LOD
+  levels, grid (also cave triangle edges), region colors, minimap, BVH nodes / object bounds within a distance range). Game Settings (F2) =
+  fullscreen window over the game (Esc closes; movement ignored while open).
   (candidates / after occlusion / per LOD); top-down quadtree map (2D canvas).
 
 ## Planned later (not decided in detail yet)
@@ -208,12 +257,12 @@ One repo, one `package.json`, one Vite config with several pages (Vite "multi-pa
 Shared code in `engine/`; generators in `gen/` (tools only); one folder per app in `apps/`.
 
 ```
-index.html                 launcher page: links to every app
-package.json               scripts: dev, build (game only), build:all, test
+index.html                 the engine page (File menu, tool tabs; apps/engine/ = shell code)
+package.json               scripts: dev, build (whole engine), start, test
+server/                    Node backend: api.js (project files, save, state), vitePlugin.js (dev), main.js (npm start)
+templates/default/         recipes copied into a new project
 vite.config.js             multi-page inputs, path aliases, save plugin
 jsconfig.json              same aliases for editor hints
-tools/
-  vite-save-plugin.js      dev-only: POST /__save -> writes files into content/
 
 engine/                    shared runtime (game AND tools)
   gpu/                     device + canvas setup, buffer/texture helpers, readback, shader #include
@@ -237,14 +286,15 @@ ui/                        shared tool UI (plain DOM): panels, sliders, color pi
                            recipe load/save, export, undo stack
 
 apps/
-  game/                    loads content/, plays. Imports engine only.
+  engine/                  the shell: menu, tabs, dialogs (folder browser, settings); mounts the tools
+  game/                    standalone game page (engine/game/game.js full screen). Imports engine only.
   texture-lab/             material recipes -> preview -> export images
-  (model-lab/ below is built: recipes content/recipes/models.json, generators gen/models/)
+  (model-lab/ below is built: recipes/models.json of the project, generators gen/models/)
   model-lab/               tree/rock/hut recipes -> preview (orbit, LODs, impostor) -> bake -> export
   world-editor/            areas/height points/lines/caves/lights editing, build geometry,
                            lighting bake -> export
 
-content/                   everything the tools save; committed to git
+projects/                  (git-ignored) local projects, e.g. projects/gothic/
   recipes/                 JSON: world, materials, models (source of truth for editing)
   assets/                  exported files the game loads (.bin, .mesh, .png/.webp)
 
@@ -252,11 +302,12 @@ tests/                     Vitest: quadtree, frustum, BVH, RNG, io round-trips
 ```
 
 ### Import rules
-- `apps/game` imports only `engine` (+ fetches `content/assets`). Keeps the mobile bundle small.
-- Tool apps may import `engine`, `gen`, `ui`. Apps never import from each other.
+- `apps/game` imports only `engine` (+ fetches the project's `/assets`). Keeps the mobile bundle small.
+- Tool apps may import `engine`, `gen`, `ui`. Apps never import from each other, except the shell
+  (`apps/engine`) which lazily imports each tool's `mount`.
 - `gen` may import `engine`. Never `apps` or `ui`.
 - `engine` imports nothing project-specific.
-- Path aliases: `@engine`, `@gen`, `@ui`, `@content`.
+- Path aliases: `@engine`, `@gen`, `@ui`.
 
 ## Status / plan
 1. DONE: formats (`docs/formats.md`, `engine/io/`, example recipes, validator + tests).
@@ -270,14 +321,17 @@ tests/                     Vitest: quadtree, frustum, BVH, RNG, io round-trips
 4. DONE: world editor (`apps/world-editor/`): 2D map editor (areas, height points, lines, cave graphs,
    lights, ...; drag/insert/delete points, undo/redo, problems list) + ▶ 3D play view (engine renderer).
    Terrain generator `gen/terrain/` (height model in JS, 3 GPU passes in row bands).
-   Top bar: "Build Geometry" (heightmap u16 + splat u8x4 + all cave meshes + caves.json, manifest
-   `world:geometry`) and "Build Lighting" (lights.json + baked bytes of every cave mesh, manifest `world:lights`,
+   Top bar: "Build Geometry" (heightmap u16 + splat u8x4 + objects + water, manifest
+   `world:geometry`) and "Build Lighting" (lights.json + horizon map, manifest `world:lights`,
    depends on the geometry hash). Badges: "Geometry: Up to date / Needs rebuild / Not built", same for Lighting.
    Debug: `editor.store` / `editor.app` / `editor.geometry` in the browser console.
    Map controls (user's choice): LEFT mouse = action of the active tool; Q select, W move, E rotate, R scale
    (sticky: a tool stays active until another tool key or toolbar button),
    RIGHT/middle mouse = pan only, wheel = zoom. Selection modes 1 objects / 2 edges /
-   3 vertices. Edge / vertex mode show and edit ONLY the objects selected in object mode (user rule;
+   3 vertices. New points (user rule, no double-click anywhere): edge mode, select an edge, T: an orange point slides
+   along it with the mouse, click / Enter keeps it, Esc cancels (caves: a new chamber splitting the tunnel). Caves, vertex mode, a chamber selected, T: a new
+   chamber (same y and radius) + tunnel follows the mouse (orange point + dashed line), click / Enter adds, Esc cancels. New shapes
+   finish with Enter or a click on the first point. Edge / vertex mode show and edit ONLY the objects selected in object mode (user rule;
    `editableIds()` in geometry.js, a selected collection = its members); nothing selected = nothing editable.
    Object-mode click (user rule): anywhere INSIDE an area's outline / on a line's width / on a point or chamber
    selects it (lights/players/empties, chambers, lines, tunnels before areas, smaller areas before bigger); clicking
@@ -285,7 +339,9 @@ tests/                     Vitest: quadtree, frustum, BVH, RNG, io round-trips
    clicked; something selected: only its descendants (any depth) + height points of it / descendant areas, a click
    on nothing of those deselects (`selectionScope()` in map.js; rectangles follow the same rule). The panel shows a
    clicked height point's height / x / z at the top. Scale tool: red X / green Z arrows at the pivot; dragging one
-   scales along that axis only (distance along the axis from the pivot). Select tool: click, drag = rectangle (Shift adds, Ctrl removes). Object mode picks by
+   scales along that axis only (distance along the axis from the pivot). Move tool: the same X / Z arrows (move along
+   one axis) + a blue Y arrow (up on screen) when only cave chambers / area height points are selected: drags their
+   height (0.1 m per px, Ctrl = whole meters). Vertex mode on a cave: every chamber labelled with its height. Select tool: click, drag = rectangle (Shift adds, Ctrl removes). Object mode picks by
    closest edge (click) / any edge touching the rectangle; edge mode selects edges touching the
    rectangle anywhere. W/E/R: drag anywhere transforms the selection (press on unselected = select it
    first), X/Z axis lock, Ctrl snap, Esc cancels. Draggable pivot (default = average of selected points).
@@ -303,20 +359,19 @@ tests/                     Vitest: quadtree, frustum, BVH, RNG, io round-trips
    2 layers per pixel, height-based blend, normal map, AO. Debug toggle "region colors only".
    Planar top-down projection: steep cliffs stretch (triplanar/biplanar = later).
    Texture memory: 2 arrays x 20 layers x 512² ≈ 56 MB; consider 256 on weak phones.
-6. DONE: caves. `gen/caves/`: shapes -> density field (GPU, 0.5 m, terrain-aware: air only below
-   ground except in entrance tubes) -> surface nets (CPU, `surfaceNets.js`, tested) -> exact cut at the
-   ground -> `.mesh` + hole mask. Editor: built with everything else by "Build Geometry". Game: `engine/render/cavePass.js` (1 draw per visible cave, frustum-culled,
-   region textures per vertex + slope texture on walls (triplanar), sky light fading with depth + torch at the camera), terrain holes via a
-   hole-mask texture and a second terrain pipeline (`override HOLES`) used only on squares that
-   overlap a hole patch. Debug camera may go underground inside cave bounds.
-   The splat map's hole byte is always 0 (holes come from caves.json); the terrain does not depend on caves.
-   Cave floors: tunnel / entrance tubes get a floor sloping between the chamber floors at their ends (axis 0.7 r above
-   it), so floors join without steps. Outside entrance tubes the cave is capped 0.3 m below the ground (smooth hidden
-   ceiling); only entrance tubes open the ground, so a mouth = an entrance tube running out through the slope / face.
-   Only the largest connected mesh piece is kept. Terrain hole: a cell is open if the cave reaches the surface
-   anywhere in its height range; the terrain drops WHOLE triangles touching a hole vertex (no slivers), physics
-   drops cells touching one. Map gotcha: areas fade into the layer below over `edge` meters, so neighbours must
-   overlap by >= edge (else the mountain under them shows as a ridge in the seam).
+6. DONE (rebuilt): caves, see the Caves section and docs/formats.md 3.3 + `world/caves.json`. The old approach
+   (per-cave meshes, matched terrain holes + collars, cave LODs, forced full-detail squares) was removed first; don't
+   bring it back. Generator `gen/caves/caveGenerator.js` (+ `surfaceNets.js`, `shaders/caveField.wgsl`): field
+   (GPU) -> surface nets (triangles face the air per grid edge, non-folding diagonal) -> cut where the cave distance OR
+   the 2D hole mask says opening -> outer strip moved onto the terrain along normals -> clusters per part ->
+   `world/caves.mesh` + `world/caveHoles.bin` + `world/caves.json` (v2). Build Lighting bakes the cave vertices.
+   Game: `engine/render/cavePass.js`, `cave.wgsl`, `caveCull.wgsl`; terrain holes in `terrainPass.js` (setHoles,
+   discard pipeline), shared terrain code `engine/shaders/common/terrainGround.wgsl`; foliage skips openings, scatter
+   drops objects within 1 m of one. Physics: 64 m chunks with an opening = triangle meshes cut along the mask
+   (`cutTerrain`), + the cave mesh collider. Tests: tests/caves.test.js. Cave scatter (`gen/scatter/caveScatter.js`,
+   terrain-types.json `caveScatter`: mushrooms / stones on floors, roots on ceilings, darkness by depth; nothing at
+   openings). Debug Grid = triangle edges, same look on terrain (cell sides + diagonal) and caves (corner = vertex_index % 3 -> barycentric lines), `withGrid` in common/color.wgsl.
+   Hi-Z fix (also objects): pixel -> texel via the texel's pixel size (uv x level size missed the last texel).
 7. DONE: lighting. One shading function `engine/shaders/common/lighting.wgsl` (shade(): sun + sky
    [scaled by "daylight"] + baked local light + dynamic lights + constant ambient, no shadows) used by terrain and caves.
    Caves use normal maps (top projection for region textures, triplanar for the slope texture).
@@ -344,7 +399,7 @@ tests/                     Vitest: quadtree, frustum, BVH, RNG, io round-trips
    field around the camera, scatter rules per terrain type + hand placement, trees = branches + alpha cards,
    culling first with placeholders, then the model lab).
    DONE milestone 1 (culling): placeholder models (`gen/models/placeholder.js`, `npm run make:placeholder-models`,
-   recipe `content/recipes/models.json`), scatter rules in terrain-types (`gen/scatter/scatter.js`, run by
+   recipe `recipes/models.json`), scatter rules in terrain-types (`gen/scatter/scatter.js`, run by
    Build Geometry -> `world/objects.{json,bin}`), BVH frustum walk (CPU) -> candidates -> Hi-Z pyramid
    (`engine/render/hiz.js`, farthest depth per 2x2) -> cull compute (`objectCull.wgsl`: the object's BVH box (not the sphere: it reached into caves) -> screen rect ->
    Hi-Z level with <= 2x2 texels, LOD by distance, atomic append) -> one indirect draw per shading variant over
@@ -354,7 +409,7 @@ tests/                     Vitest: quadtree, frustum, BVH, RNG, io round-trips
    "Occlusion culling" toggle, "BVH nodes" + "Object bounds" (colored by result, no depth test), "Hi-Z mip N"
    picture bottom-left (`engine/shaders/hizDebug.wgsl`); "Freeze culling" freezes the GPU cull result too.
    DONE model lab phases 1-3 (details + next steps in `docs/models.md`): `apps/model-lab/` edits
-   `content/recipes/models.json` (generators `gen/models/`: tree, rock, wood, plant; `variants` = seed + k),
+   `recipes/models.json` (generators `gen/models/`: tree, rock, wood, plant; `variants` = seed + k),
    live preview with the game's object shader, "Generate textures" for the textures the models need
    (bark/card/rings generators, `use: "object"` textures), export mesh + impostor atlases + `models/models.json` +
    `models/textures.json`. Scatter rules name model groups. Game: object.wgsl opaque / cutout (alpha cards) /
@@ -381,8 +436,7 @@ tests/                     Vitest: quadtree, frustum, BVH, RNG, io round-trips
    with 1/distance; tall plants get more, up to 4x), so sparse woodland foliage is as far out as meadow grass.
    Mushrooms (`gen/models/mushroom.js`, cap textures from the texture lab's `cap` generator: brown, red spotted,
    pale) in the woods (scatter) and caves; cave ceiling roots (`gen/models/roots.js`). Caves: terrain-types.json
-   `caveScatter` rules (surface floor/ceiling) place objects on the cave meshes (`gen/scatter/caveScatter.js`, in
-   Build Geometry); objects.bin float 6 = darkness (no sun/sky deep in caves, like cave.wgsl).
+   `caveScatter` rules in terrain-types.json are kept but unused while caves are removed.
    Water edge: rules with `shore: true` (reeds, cattails) x the shore map (`gen/water/shore.js`, world/shore.bin).
 9. DONE: water (user decisions: rivers = `depth` above the bed, waterfalls automatic where the surface drops steeply;
    lake waves = lighting only; blend + depth tint, no refraction pass; ripples/foam from the texture lab).
@@ -402,24 +456,32 @@ tests/                     Vitest: quadtree, frustum, BVH, RNG, io round-trips
    GPU, Build Lighting) 1025² x 8 directions u8 (world/horizon.{json,bin}, 2 RGBA planes), frame bind group
    bindings 2-4; `skyAt()` in lighting.wgsl: sun visible if elevation > horizon angle in the sun's direction (2
    nearest of 8 blended, soft edge), sky visibility = mean(1 - sin(angle)). Baked static lights flicker (`flicker()`).
-   Debug panel: Time of day slider, Speed (paused/1x/10x/60x), Time stat.
+   Game Settings (F2): Time of day slider, Speed (paused/1x/10x/60x), Time stat.
 12. DONE: collisions with the Rapier physics library (user decision after the own kinematic code failed in the game:
    `@dimforge/rapier3d-compat` 0.21.0, pinned, a RUNTIME dependency; WASM embedded, the game bundle grows by ~1.7 MB
    gzipped). `engine/physics/physics.js`: `createPhysics()`; terrain = 64 m chunks as Rapier heightfields (heights
-   column by column: index = x step * (z cells + 1) + z step), chunks touching a cave entrance hole = triangle mesh
-   without the hole cells; cave meshes = triangle meshes; object colliders from models.json (capsule -> Rapier
+   column by column: index = x step * (z cells + 1) + z step), (caves removed: no holes) object colliders from models.json (capsule -> Rapier
    capsule turned onto its axis, hull -> convex hull, mesh -> triangle mesh); `finish()` after adding everything.
    Player = Rapier kinematic character controller (capsule r 0.45 h 1.9, eyes 1.75; climbs up to 50°, slides from
    55°, autostep 0.4 m, snap to ground 0.5 m, slides along walls); we only set the wished velocity, gravity, jump.
    Tests: tests/physics.test.js (heightfield matches the heightmap, straight walk < 1 cm sideways, slope / steep
    wall / jump, tree capsule, cave hole). Game: Walk mode (default, `WalkController`, Space jump, on-screen Jump on
-   touch) / Fly (F or debug panel). Model colliders: `gen/models/collider.js` (+ `hull.js`): trees/logs/stumps =
+   touch) (F or Game Settings). Model colliders: `gen/models/collider.js` (+ `hull.js`): trees/logs/stumps =
    trunk capsules, rocks = hull, big mushroom = stem capsule + cap hull, plants/small mushrooms/roots = none;
    recipe `collider` {type auto/none/capsule/box/hull/mesh, radius, height, fit}; model lab Collider section +
-   orange wireframe. Not yet: the editor's ▶ Play still flies.
+   orange wireframe.
+
+13. DONE: engine core restructure (user decisions above: projects, Node backend, single-page shell with tool tabs,
+   remembered state, graphics vs game settings, debug/profiling tool). The world editor's ▶ Play runs the full game
+   (`engine/game/game.js` + `loadWorld.js`: walk/fly, physics) on the EXPORTED files; the loaded game is kept while
+   assets/manifest.json is unchanged. Render distances: quadtree `select(..., maxDistance)`, cull shader `maxDistance`,
+   fog closes in over the last 30% of the terrain distance (`frame.debug.w`). Build Game: menu item only.
 
 ## Commands
-- `npm run dev`: dev server (HTTPS, self-signed) on port 5173; launcher at `/`, game at `/apps/game/`.
+- `npm run dev`: dev server (HTTPS, self-signed) on port 5173; engine at `/`, standalone game at `/apps/game/`.
+  Phones open `/apps/game/` directly (user rule: the engine page never redirects): a start screen with the graphics
+  settings (shared form `engine/game/graphicsForm.js`, remembered on the device in localStorage, defaults the first
+  time) + ▶ Start, then the game with Game Settings / Debug as in the engine.
+- `npm run build` + `npm start`: the built engine at http://localhost:5173 (plain HTTP, localhost only).
 - `npm test`: runs Vitest through `scripts/vitest.js` (fixes a Windows drive-letter casing bug:
   plain `vitest` fails with "Cannot read properties of undefined (reading 'config')").
-- `npm run make:test-world`: OLD temporary noise heightmap (overwrites the exported terrain; not needed anymore).

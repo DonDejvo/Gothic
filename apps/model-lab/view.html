@@ -1,0 +1,23 @@
+<!-- model-lab: markup of the tool, mounted by the engine shell (apps/engine/main.js) -->
+<header class="bar">
+  <div class="bar-group">
+    <button id="textures" title="Export the textures these models use that are missing or outdated (same generators as the texture lab)">Export Missing Textures</button>
+    <button id="export" class="primary" title="Generate the selected assets and write them for the game (the project's assets/)">Export Selected</button>
+  </div>
+  <div id="status" class="status-line"></div>
+</header>
+<main id="dock" class="dock-host"></main>
+<div id="windows" hidden>
+  <aside id="list" class="list"></aside>
+  <section id="preview-window" class="center">
+    <div class="preview-bar">
+      <div id="variants" class="modes"></div>
+      <div id="lods" class="modes"></div>
+      <span id="stats" class="dim"></span>
+    </div>
+    <div class="stage model-stage"><canvas id="preview"></canvas></div>
+    <p class="hint dim">Drag = orbit, wheel = zoom. "Impostor" bakes each variant's 9 pictures (8 sides + top) now and shows them as the game does far away.</p>
+  </section>
+  <aside id="params" class="params"></aside>
+</div>
+<div id="fatal" class="fatal" hidden></div>
