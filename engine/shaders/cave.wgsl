@@ -161,8 +161,8 @@ fn fs(input: VsOut) -> @location(0) vec4f {
   }
 
   var color = shade(albedo, nw, ao, input.world, daylight, baked);
-  // fog only where daylight reaches (deep inside: none), but always toward the render distance
-  color = mix(color, applyFog(color, input.world), max(daylight, renderEdge(length(input.world - frame.camPos.xyz))));
+  // fog only where daylight reaches (deep inside: none), but from far away and toward the render distance always
+  color = mix(color, applyFog(color, input.world), caveFogWeight(daylight, input.world));
   if (frame.debug.y > 0.5) {
     color = withGrid(color, edgeLine);
   }

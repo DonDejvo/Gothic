@@ -1,6 +1,6 @@
 // Draws all selected quadtree squares with ONE instanced draw call (two while a cave opening is in view).
 //
-// Mesh: a single 33x33 vertex grid, created once (no skirts: cracks are closed in the shader). Each vertex only stores its
+// Mesh: a single 17x17 vertex grid, created once (no skirts: cracks are closed in the shader). Each vertex only stores its
 // grid coordinate; the vertex shader turns it into a world position using the square's corner and
 // size (the instance data) and reads the height from the heightmap texture.
 //
@@ -229,7 +229,7 @@ export class TerrainPass {
   }
 
   /**
-   * Grid coordinates 0..cells ((cells + 1)² vertices, 33 x 33 at full detail). Triangle winding is counter-clockwise seen from above.
+   * Grid coordinates 0..cells ((cells + 1)² vertices, 17 x 17). Triangle winding is counter-clockwise seen from above.
    * Cracks between squares of different sizes are closed in the vertex shader (in-between edge vertices
    * snap onto a coarser neighbor's vertices), not hidden with skirts.
    */

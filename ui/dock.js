@@ -8,8 +8,9 @@
 // goes to the neighbors. Reopening: back into its old cell if that still exists, else a new row in its old
 // column, else a new column where it was; into an empty layout = the whole area.
 //
-// Moving a window: drag its pill onto another cell. Drop in the middle = join that cell (pills); near the top /
-// bottom edge = a new row above / below it; near the left / right edge = a new column beside it.
+// Moving a window: drag its pill onto another cell. Drop on its pill bar or in the middle = join that cell (pills);
+// near the top / bottom edge = a new row above / below it; near the left / right edge = a new column beside it
+// (the nearest edge wins).
 //
 // The whole state is plain JSON (remembered by the engine, see apps/engine ToolContext.saveUiState):
 //   { cols: [{ id, size, rows: [{ id, size, active }] }],
@@ -289,7 +290,13 @@ export class Dock {
       if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
       const u = (x - r.left) / r.width;
       const v = (y - r.top) / r.height;
-      const zone = u < EDGE ? 'left' : u > 1 - EDGE ? 'right' : v < EDGE ? 'top' : v > 1 - EDGE ? 'bottom' : 'center';
+      // over the cell's pill bar: always join (like dropping onto a tab bar); else the NEAREST edge within the
+      // outer quarter splits (checking left / right first sent drops near the top-left corner to a new column)
+      const head = cell.querySelector('.dock-head')?.getBoundingClientRect();
+      const onHead = head && y >= head.top && y <= head.bottom;
+      const edges = /** @type {[string, number][]} */ ([['left', u], ['right', 1 - u], ['top', v], ['bottom', 1 - v]]);
+      const [nearest, dist] = edges.reduce((a, b) => (b[1] < a[1] ? b : a));
+      const zone = onHead || dist >= EDGE ? 'center' : nearest;
       const rect = {
         left: zone === 'right' ? r.left + r.width / 2 : r.left,
         top: zone === 'bottom' ? r.top + r.height / 2 : r.top,

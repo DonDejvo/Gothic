@@ -3,6 +3,8 @@
 // Pure JS (browser + Node).
 //
 // One full-detail mesh; far away the game shows the baked impostor instead (gen/models/impostor.js).
+// Triangles (gen/models/detail.js): tube sides and path points from the tolerance (3 cm at Detail 1); twigs thinner
+// than 0.4 x the tolerance are left out (their cards stay); below Detail 1 fewer, bigger cards (same coverage).
 //
 // Looks (presets in the project's recipes/models.json):
 //   pine:   tall straight trunk, branches only in the top part, angled up, needle tufts at the tips
@@ -11,7 +13,8 @@
 //   dead:   bare grey trunk, few short broken branches, no foliage
 
 import { createRng } from '../../engine/math/rng.js';
-import { MeshBuilder, card, tube, vec } from './meshBuilder.js';
+import { MeshBuilder, card, vec } from './meshBuilder.js';
+import { detailTube, tolerance } from './detail.js';
 
 const { add, sub, scale, norm, cross, dot } = vec;
 const deg = Math.PI / 180;
@@ -27,7 +30,7 @@ export function buildTree(p, layerOf) {
   const b = new MeshBuilder();
   const bark = layerOf(p.barkTexture);
   const foliage = p.cardTexture ? layerOf(p.cardTexture) : -1;
-  const sides = p.sides;
+  const tol = tolerance(p.height, p.detail);
 
   // ---- trunk path: lean (curving toward the top) + gnarl (slow wobble)
   const segs = 14;
@@ -113,8 +116,10 @@ export function buildTree(p, layerOf) {
   // ---- foliage cards along the outer limbs (twigs, or branches without twigs)
   if (foliage >= 0) {
     const bearers = p.twigCount > 0 ? [...level2, ...limbs.filter((l) => !l.broken && p.foliageOnBranches)] : limbs.filter((l) => !l.broken);
-    const density = p.cardDensity;
-    const sizeK = 1;
+    // coarser than Detail 1: fewer cards, each bigger, so the crown keeps its coverage (count x size^2)
+    const thin = Math.min(1, p.detail);
+    const density = p.cardDensity * thin;
+    const sizeK = 1 / Math.sqrt(thin);
     for (const limb of bearers) {
       const L = pathLength(limb.path);
       const count = Math.max(1, Math.round(L * density));
@@ -130,9 +135,10 @@ export function buildTree(p, layerOf) {
     }
     // a few cards around the very top (conifer tips)
     const top = trunkAt(1);
-    for (let c = 0; c < p.topCards; c++) {
+    const topCards = Math.max(p.topCards > 0 ? 1 : 0, Math.round(p.topCards * thin));
+    for (let c = 0; c < topCards; c++) {
       const up = norm([R(-0.35, 0.35), 1, R(-0.35, 0.35)]);
-      const facing = norm(rotateAround(perpendicular(up), up, (c / p.topCards) * Math.PI + R(0, 0.5)));
+      const facing = norm(rotateAround(perpendicular(up), up, (c / topCards) * Math.PI + R(0, 0.5)));
       const size = p.cardSize * R(0.8, 1.1) * sizeK;
       cards.push({ base: sub(top, scale(up, size * 0.55)), up, facing, size });
     }
@@ -156,7 +162,7 @@ export function buildTree(p, layerOf) {
     aroundRepeat: Math.max(1, Math.round((2 * Math.PI * r0) / p.barkTile)),
     ao: (q) => (cards.length ? 0.7 + 0.3 * inCrown(q) : 1),
   });
-  tube(b, path, radii, sides, { ...barkOpts(p.trunkRadius), wind: (t) => 0.3 * t * t });
+  detailTube(b, path, radii, tol, { ...barkOpts(p.trunkRadius), wind: (t) => 0.3 * t * t }, 4);
   // collider hint (gen/models/collider.js): the trunk as a chain of capsules, up to the lowest branches
   const top = Math.max(0.25, Math.min(0.9, p.branchStart + 0.1));
   const k = Math.max(2, Math.round(top * segs));
@@ -166,10 +172,12 @@ export function buildTree(p, layerOf) {
     b.colliderHint.push({ type: 'capsule', a: path[i], b: path[j], r: Math.max(0.08, radii[Math.min(j, segs - 1)] * 0.9) });
   }
   for (const limb of limbs) {
-    const limbSides = Math.max(3, Math.round(sides * 0.6));
-    tube(b, limb.path, limb.radii, limbSides, { ...barkOpts(limb.radii[0]), wind: (t) => windAt(limb.path[0]) + t * 0.3 });
+    detailTube(b, limb.path, limb.radii, tol, { ...barkOpts(limb.radii[0]), wind: (t) => windAt(limb.path[0]) + t * 0.3 });
   }
-  for (const twig of level2) tube(b, twig.path, twig.radii, 3, { ...barkOpts(twig.radii[0]), wind: () => windAt(twig.path[0]) + 0.2 });
+  for (const twig of level2) {
+    if (twig.radii[0] < tol * 0.4) continue; // thinner than a few pixels where this detail is seen: cards only
+    detailTube(b, twig.path, twig.radii, tol, { ...barkOpts(twig.radii[0]), wind: () => windAt(twig.path[0]) + 0.2 });
+  }
   for (const c of cards) {
     card(b, c.base, c.up, c.facing, c.size, c.size, {
       layer: foliage,

@@ -3,7 +3,8 @@
 // the ceiling is never visible. Meant for cave ceilings (cave scatter rules; caves are not built for now).
 
 import { createRng } from '../../engine/math/rng.js';
-import { MeshBuilder, tube, vec } from './meshBuilder.js';
+import { MeshBuilder, vec } from './meshBuilder.js';
+import { detailTube, tolerance } from './detail.js';
 
 const { add, scale } = vec;
 
@@ -16,6 +17,7 @@ export function buildRoots(p, layerOf) {
   const R = (a = 0, b = 1) => a + (b - a) * rng();
   const b = new MeshBuilder();
   const layer = layerOf(p.barkTexture);
+  const tol = tolerance(p.length, p.detail); // triangles: detail.js
   const m = (len) => ({ layer, tileMeters: p.barkTile, aroundRepeat: 1, wind: () => 0, ao: (q) => 0.45 + 0.55 * Math.min(1, -q[1] / Math.max(len, 0.1)) });
 
   const strand = (start, length, radius, depth) => {
@@ -33,7 +35,7 @@ export function buildRoots(p, layerOf) {
       const l = Math.hypot(...dir);
       pos = add(pos, scale(dir, length / steps / l));
     }
-    tube(b, path, radii, depth === 0 ? 6 : 5, m(length));
+    detailTube(b, path, radii, tol, m(length));
     // a fork from the upper part
     if (depth === 0 && rng() < p.forks) {
       const i = Math.floor(R(0.25, 0.6) * steps);

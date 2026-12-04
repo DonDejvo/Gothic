@@ -10,6 +10,7 @@ import { buildMushroom } from './mushroom.js';
 import { buildRoots } from './roots.js';
 import { clusterOrder } from './clusters.js';
 import { buildCollider, COLLIDER_TYPES } from './collider.js';
+import { DETAIL_PARAM } from './detail.js';
 
 const num = (d, min, max, step = 0.01, about) => ({ type: 'number', default: d, min, max, step, about });
 const tex = (d, about) => ({ type: 'texture', default: d, about });
@@ -19,18 +20,18 @@ const seed = { type: 'seed', default: 1 };
 /** @type {Record<string, { version: number, about: string, build: Function, params: Record<string, any> }>} */
 export const MODEL_SCHEMAS = {
   tree: {
-    version: 2,
+    version: 3, // 3: triangles from the shared detail rule (detail.js), `sides` removed
     about: 'Trunk -> branches -> twigs -> foliage cards. Pines: branches only high up; spruces: from the ground, drooping; broadleaf: wide forked crown; dead: no cards, broken branches.',
     build: buildTree,
     params: {
       seed,
+      detail: DETAIL_PARAM,
       height: num(16, 2, 40, 0.5, 'meters'),
       trunkRadius: num(0.3, 0.05, 1.5, 0.01, 'meters at the bottom'),
       trunkTaper: num(0.25, 0.05, 1, 0.01, 'top radius / bottom radius'),
       flare: num(0.4, 0, 2, 0.05, 'extra width right at the roots'),
       lean: num(0.6, 0, 4, 0.05, 'meters the top is off-center'),
       gnarl: num(0.15, 0, 2, 0.01, 'meters of wobble along the trunk'),
-      sides: num(9, 4, 16, 1, 'trunk roundness'),
       barkTexture: tex('bark_pine'),
       barkTile: num(1.2, 0.2, 5, 0.1, 'meters per bark texture repeat'),
       branchCount: num(14, 0, 60, 1),
@@ -62,11 +63,12 @@ export const MODEL_SCHEMAS = {
     },
   },
   rock: {
-    version: 2,
+    version: 3, // 3: subdivisions from the detail rule
     about: 'Boulders and rock chunks: noisy squashed sphere, flat bottom, optional facets. Textured from three sides (triplanar).',
     build: buildRock,
     params: {
       seed,
+      detail: DETAIL_PARAM,
       size: num(2.5, 0.2, 20, 0.1, 'meters across'),
       squash: num(0.65, 0.1, 2, 0.01, 'height / width'),
       stretch: num(1.2, 0.3, 3, 0.01, 'length along x / width'),
@@ -80,11 +82,12 @@ export const MODEL_SCHEMAS = {
     },
   },
   wood: {
-    version: 2,
+    version: 3, // 3: sides / path points from the detail rule
     about: 'Dead wood on the ground: stumps (with roots) and fallen logs (with branch stubs), cut ends show growth rings.',
     build: buildWood,
     params: {
       seed,
+      detail: DETAIL_PARAM,
       kind: choice('stump', ['stump', 'log']),
       length: num(0.6, 0.1, 20, 0.05, 'stump height / log length, meters'),
       radius: num(0.35, 0.05, 1.5, 0.01, 'meters'),
@@ -103,6 +106,7 @@ export const MODEL_SCHEMAS = {
     build: buildPlant,
     params: {
       seed,
+      detail: DETAIL_PARAM,
       style: choice('clump', ['bush', 'fern', 'clump']),
       cardTexture: tex('card_fern'),
       count: num(8, 2, 40, 1, 'cards'),
@@ -114,11 +118,12 @@ export const MODEL_SCHEMAS = {
     },
   },
   mushroom: {
-    version: 3, // 2: stem reaches into the cap, underside overlaps the stem (no gap); 3: underside faces down
+    version: 4, // 4: cap points / rings, stem from the detail rule; 2: stem reaches into the cap, underside overlaps the stem (no gap); 3: underside faces down
     about: 'Mushrooms: stem + domed cap (curled rim, dark underside), alone or in a cluster around the biggest one.',
     build: buildMushroom,
     params: {
       seed,
+      detail: DETAIL_PARAM,
       count: num(1, 1, 12, 1, 'mushrooms in the cluster'),
       spread: num(0.2, 0, 3, 0.01, 'meters: cluster radius'),
       sizeVariation: num(0.5, 0, 0.9, 0.01, 'how much smaller the others are than the first'),
@@ -133,11 +138,12 @@ export const MODEL_SCHEMAS = {
     },
   },
   roots: {
-    version: 1,
+    version: 2, // 2: sides / path points from the detail rule
     about: 'Roots hanging from a cave ceiling: a bundle of wobbling strands from the origin down, some forking. Origin = the point on the ceiling.',
     build: buildRoots,
     params: {
       seed,
+      detail: DETAIL_PARAM,
       count: num(10, 1, 40, 1, 'strands'),
       length: num(2.2, 0.3, 8, 0.1, 'meters: longest strand'),
       spread: num(0.6, 0.05, 3, 0.05, 'meters: radius of the bundle at the ceiling'),
@@ -149,6 +155,31 @@ export const MODEL_SCHEMAS = {
     },
   },
 };
+
+/**
+ * Triangles a model of this type and size should stay under (its full-detail mesh). The model lab shows the count
+ * in red above it. Rough phone numbers: a forest view has a few hundred trees as meshes.
+ * @param {{ generator: string, params: any }} entry
+ */
+export function triangleBudget(entry) {
+  const p = resolveModelParams(entry.generator, entry.params);
+  switch (entry.generator) {
+    case 'tree':
+      return Math.min(2500, Math.round(150 * p.height)); // 150 per meter of height, at most 2500
+    case 'rock':
+      return p.size < 1 ? 100 : p.size < 5 ? 350 : 1300;
+    case 'wood':
+      return 250;
+    case 'plant':
+      return 150;
+    case 'mushroom':
+      return 100 * Math.round(p.count);
+    case 'roots':
+      return 30 * Math.round(p.count);
+    default:
+      return 1000;
+  }
+}
 
 /** "tree@1": stored in the manifest so a generator change marks its models stale. */
 export function modelGeneratorTag(name) {
@@ -204,7 +235,8 @@ export function checkCollider(c, at) {
 }
 
 /**
- * Build the mesh of one model (one full-detail mesh; far away the game shows its baked impostor).
+ * Build the mesh of one model (one full-detail mesh; far away the game shows its baked impostor). Its triangle count
+ * follows the shared detail rule (gen/models/detail.js) and the model's `detail` parameter.
  * @param {{ id: string, generator: string, params: object }} entry  models.json entry (one variant)
  * @param {(id: string) => number} layerOf  texture id -> layer in models/textures.json
  * @returns {import('../../engine/io/mesh.js').MeshData}

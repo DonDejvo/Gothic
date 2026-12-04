@@ -101,16 +101,23 @@ fn rnd(c: vec2<i32>, slot: u32, what: u32) -> f32 {
   return f32(h) / 4294967295.0;
 }
 
+// Height of the full-detail terrain mesh (2 m cells, two triangles split along the (i+1, j)-(i, j+1) diagonal, as
+// common/terrainGround.wgsl heightTriangle): tufts stand on the ground as drawn, not on the finer 1 m heightmap.
+const TERRAIN_STEP = 2u;
 fn groundAt(xz: vec2f) -> f32 {
+  let s = f32(TERRAIN_STEP);
   let dims = vec2f(textureDimensions(heights));
-  let p = clamp(xz, vec2f(0.0), dims - 1.001);
-  let i = vec2u(floor(p));
+  let p = clamp(xz, vec2f(0.0), dims - 1.0 - s * 0.001) / s;
+  let i = vec2u(floor(p)) * TERRAIN_STEP;
   let f = p - floor(p);
   let a = heightValue(textureLoad(heights, i, 0).r);
-  let b = heightValue(textureLoad(heights, i + vec2u(1u, 0u), 0).r);
-  let c = heightValue(textureLoad(heights, i + vec2u(0u, 1u), 0).r);
-  let d = heightValue(textureLoad(heights, i + vec2u(1u, 1u), 0).r);
-  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+  let b = heightValue(textureLoad(heights, i + vec2u(TERRAIN_STEP, 0u), 0).r);
+  let c = heightValue(textureLoad(heights, i + vec2u(0u, TERRAIN_STEP), 0).r);
+  if (f.x + f.y <= 1.0) {
+    return a + (b - a) * f.x + (c - a) * f.y;
+  }
+  let d = heightValue(textureLoad(heights, i + vec2u(TERRAIN_STEP), 0).r);
+  return d + (c - d) * (1.0 - f.x) + (b - d) * (1.0 - f.y);
 }
 
 @compute @workgroup_size(8, 8)

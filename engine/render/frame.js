@@ -53,6 +53,14 @@ export class FrameUniforms {
     this.viewDistance = 4000;
     /** set by WaterPass: water surface height above the camera position, or null (not under water) */
     this.waterAbove = /** @type {((p: ArrayLike<number>) => number | null) | null} */ (null);
+    /** terrain height at x, z (the game sets it): no sun glare with the camera underground (caves) */
+    this.groundAt = /** @type {((x: number, z: number) => number) | null} */ (null);
+    /** CPU copy of the horizon map (setHorizon): is the sun behind the hills as seen from the camera? */
+    this.horizonMap = null;
+    this.sunElevation = 90; // degrees (setDayLight)
+    /** sun glare 0..1 (frame.sunDir.w): looking into the sun by day; eased over time */
+    this.glare = 0;
+    this.lastTime = 0;
     /** this frame: surface height of the water the camera is in, or null */
     this.underwater = /** @type {number | null} */ (null);
   }
@@ -69,7 +77,7 @@ export class FrameUniforms {
     vec4(d, 20, camera.right, camera.tanHalfFovX);
     vec4(d, 24, camera.up, camera.tanHalfFovY);
     vec4(d, 28, camera.forward, 0);
-    vec4(d, 32, this.sunDir, 0);
+    vec4(d, 32, this.sunDir, this.updateGlare(camera, time));
     vec4(d, 36, this.sunColor, 0);
     vec4(d, 40, this.skyZenith, 0);
     vec4(d, 44, this.skyHorizon, 0);
@@ -88,6 +96,28 @@ export class FrameUniforms {
     d[64] = debug.linesFrom ?? 0;
     d[65] = debug.linesTo ?? 1e9;
     this.device.queue.writeBuffer(this.buffer, 0, d);
+  }
+
+  /**
+   * Sun glare: how directly the camera looks at the sun (starts at 45° off the view center = about the screen's edge,
+   * full from 12° in), by day only, and only
+   * when the sun is not behind the hills seen from the camera (horizon map), the camera is not underground (caves)
+   * or under water. Eased over ~0.2 s so it doesn't snap when the sun slips behind a ridge.
+   */
+  updateGlare(camera, time) {
+    const s = this.sunDir;
+    const f = camera.forward;
+    const p = camera.position;
+    const align = f[0] * s[0] + f[1] * s[1] + f[2] * s[2];
+    let target = smooth(Math.cos((45 * Math.PI) / 180), Math.cos((12 * Math.PI) / 180), align);
+    target *= smooth(-2, 6, this.sunElevation); // fades out at sunset, none at night (then sunDir is the moon)
+    if (target > 0 && this.underwater !== null) target = 0;
+    if (target > 0 && this.groundAt && p[1] < this.groundAt(p[0], p[2])) target = 0;
+    if (target > 0 && this.horizonMap) target *= smooth(-0.05, 0.05, Math.asin(s[1]) - horizonAngle(this.horizonMap, p, s));
+    const dt = Math.min(0.1, Math.max(0, time - this.lastTime));
+    this.lastTime = time;
+    this.glare += (target - this.glare) * Math.min(1, dt * 6);
+    return this.glare;
   }
 
   makeBindGroup() {
@@ -116,6 +146,7 @@ export class FrameUniforms {
       return t;
     });
     this.horizonSpacing = map.spacing;
+    this.horizonMap = map;
     this.makeBindGroup();
   }
 
@@ -125,6 +156,7 @@ export class FrameUniforms {
    */
   setDayLight(l) {
     this.sunDir = l.lightDir;
+    this.sunElevation = l.sunElevation;
     this.sunColor = l.lightColor;
     this.skyZenith = l.zenith;
     this.skyHorizon = l.horizon;
@@ -159,4 +191,24 @@ function vec4(d, o, v, w) {
 function normalize(v) {
   const l = Math.hypot(...v);
   return v.map((x) => x / l);
+}
+
+const smooth = (a, b, x) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+/**
+ * Horizon angle (radians) at the camera's x, z toward the sun's direction: the nearest texel of the horizon map, the 2
+ * nearest of its 8 directions blended (same as skyAt() in common/lighting.wgsl).
+ */
+function horizonAngle(map, p, dir) {
+  const i = Math.min(map.width - 1, Math.max(0, Math.round(p[0] / map.spacing)));
+  const j = Math.min(map.height - 1, Math.max(0, Math.round(p[2] / map.spacing)));
+  const o = (j * map.width + i) * 4;
+  const angles = [map.a[o], map.a[o + 1], map.a[o + 2], map.a[o + 3], map.b[o], map.b[o + 1], map.b[o + 2], map.b[o + 3]];
+  const f = ((Math.atan2(dir[2], dir[0]) / (Math.PI / 4)) % 8 + 8) % 8;
+  const k = Math.floor(f) % 8;
+  const a = angles[k] + (angles[(k + 1) % 8] - angles[k]) * (f - Math.floor(f));
+  return (a / 255) * (Math.PI / 2);
 }

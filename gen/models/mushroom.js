@@ -3,12 +3,11 @@
 // Cap texture (texture lab "cap"): u = around the cap, v = from the top center (0) to the rim (1).
 
 import { createRng } from '../../engine/math/rng.js';
-import { MeshBuilder, tube, vec } from './meshBuilder.js';
+import { MeshBuilder, vec } from './meshBuilder.js';
+import { detailTube, ringSides, tolerance } from './detail.js';
 
 const { add, sub, scale, norm, cross, dot } = vec;
 
-const RINGS = 7; // cap: rings from the top to the rim
-const SEGMENTS = 14; // cap: points around
 
 /**
  * @param {any} p  resolved mushroom parameters
@@ -45,9 +44,13 @@ export function buildMushroom(p, layerOf) {
     const top = path[path.length - 1];
     path.push(add(top, scale(axis, p.capHeight * s * 0.6)));
     radii.push(stemR * 0.6);
-    tube(b, path, radii, 8, { layer: stemLayer, tileMeters: Math.max(stemH, 0.05), aroundRepeat: 1, wind: () => 0, ao: (q) => 0.55 + 0.45 * Math.min(1, (q[1] - base[1]) / Math.max(stemH, 1e-3)) });
+    // triangles (detail.js): the cap's points around from its radius, rings from top to rim = a third of that
+    const tol = tolerance(2 * p.capRadius * s, p.detail);
+    const segments = ringSides(p.capRadius * s, tol, 5, 24);
+    const rings = Math.max(2, Math.ceil(segments / 3));
+    detailTube(b, path, radii, tol, { layer: stemLayer, tileMeters: Math.max(stemH, 0.05), aroundRepeat: 1, wind: () => 0, ao: (q) => 0.55 + 0.45 * Math.min(1, (q[1] - base[1]) / Math.max(stemH, 1e-3)) });
     const capStart = b.vertexCount;
-    cap(b, top, axis, p.capRadius * s, p.capHeight * s, stemR, capLayer, stemLayer, p.capTile);
+    cap(b, top, axis, p.capRadius * s, p.capHeight * s, stemR, capLayer, stemLayer, p.capTile, rings, segments);
     if (p.capRadius * s >= 0.3) {
       b.colliderHint.push({ type: 'capsule', a: path[0], b: top, r: stemR * 1.1 });
       const pts = [];
@@ -59,7 +62,7 @@ export function buildMushroom(p, layerOf) {
 }
 
 /** Dome + curled rim + underside around the stem top. */
-function cap(b, top, axis, radius, height, stemR, capLayer, stemLayer, tile) {
+function cap(b, top, axis, radius, height, stemR, capLayer, stemLayer, tile, RINGS, SEGMENTS) {
   // a frame around the axis
   const side = norm(cross(axis, Math.abs(axis[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]));
   const side2 = cross(axis, side);

@@ -12,10 +12,10 @@
   <section id="preview-window" class="center">
     <div class="preview-bar">
       <div id="variants" class="modes"></div>
-      <div id="lods" class="modes"></div>
-      <span id="stats" class="dim"></span>
+      <div id="view-mode" class="modes"></div>
+      <div class="modes"><button id="grid" title="Show the triangle edges">Grid</button><button id="collider" title="Show the collider (orange wireframe)">Collider</button></div>
     </div>
-    <div class="stage model-stage"><canvas id="preview"></canvas></div>
+    <div class="stage model-stage"><canvas id="preview"></canvas><div id="stats" class="viewport-stats"></div></div>
     <p class="hint dim">Drag = orbit, wheel = zoom. "Impostor" bakes each variant's 9 pictures (8 sides + top) now and shows them as the game does far away.</p>
   </section>
   <aside id="params" class="params"></aside>

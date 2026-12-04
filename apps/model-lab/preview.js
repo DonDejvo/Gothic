@@ -1,18 +1,17 @@
-// Model lab 3D preview: the game's object shader (engine/shaders/object.wgsl) on a small patch of
-// forest floor, with the game's sky and sun. Orbit: drag = turn, wheel = zoom.
+// Model lab 3D preview: the game's object shader (engine/shaders/object.wgsl) with the game's sky and sun (no
+// ground: the model alone). Orbit: drag = turn, wheel = zoom.
 
 import { FrameUniforms } from '@engine/render/frame.js';
 import { CLUSTER_TRIANGLES, MODEL_FLOATS, ObjectPass, SHADINGS, buildMeshPool, writeModel } from '@engine/render/objectPass.js';
 import { SkyPass } from '@engine/render/skyPass.js';
 import { DEPTH_FORMAT } from '@engine/render/terrainPass.js';
 import { Camera } from '@engine/camera/camera.js';
-import { MeshBuilder } from '@gen/models/meshBuilder.js';
 import { IMPOSTOR_HEIGHT, IMPOSTOR_WIDTH } from '@gen/models/impostor.js';
 import { generateMipmaps, mipCount } from '@engine/gpu/mipmaps.js';
 import { createShaderModule } from '@engine/gpu/shaders.js';
 
 const SLOT = 256;
-const MAX_ITEMS = 9; // ground + up to 8 variants side by side
+const MAX_ITEMS = 8; // up to 8 variants side by side
 
 export class ModelPreview {
   /**
@@ -31,9 +30,8 @@ export class ModelPreview {
     this.camera = new Camera();
     this.camera.near = 0.05;
     this.orbit = { yaw: 0.6, pitch: 0.25, distance: 25, target: [0, 6, 0] };
-    // Drawn like the game: item 0 = the ground, items 1.. = the shown variants. All their meshes in one shared
-    // buffer (buildMeshPool), one draw per shading variant over their clusters, one draw for the impostors.
-    this.ground = null; // { mesh, shading }
+    // Drawn like the game: item i = the i-th shown variant. All their meshes in one shared buffer (buildMeshPool),
+    // one draw per shading variant over their clusters, one draw for the impostors.
     this.items = []; // { mesh, shading, sphere, impostorSphere }
     this.showImpostors = false;
     /** the engine shell sets this: no rendering while another tool's tab is shown */
@@ -50,6 +48,7 @@ export class ModelPreview {
     this.lineVertex = null;
     this.lineCount = 0;
     this.showCollider = true;
+    this.showGrid = false; // triangle edges (object.wgsl, frame debug "Grid")
     const lineModule = createShaderModule(device, 'debugLines.wgsl');
     this.lineLayout = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } }] });
     this.lineColor = device.createBuffer({ label: 'model lab line color', size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -87,10 +86,8 @@ export class ModelPreview {
     requestAnimationFrame(loop);
   }
 
-  setTextures(surface, groundLayer) {
+  setTextures(surface) {
     this.objects.setTextures(surface);
-    this.groundLayer = groundLayer;
-    this.ground = { mesh: groundMesh(groundLayer, 40), shading: 'opaque' };
     this.rebuild();
   }
 
@@ -104,11 +101,10 @@ export class ModelPreview {
     const data = new ArrayBuffer(MAX_ITEMS * 32);
     const f = new Float32Array(data);
     const u = new Uint32Array(data);
-    f[4] = 1; // ground: item 0, scale 1
     this.items.forEach((m, i) => {
       const x = (i - (this.items.length - 1) / 2) * spacing;
-      f.set([x, 0, 0, 0, 1], (i + 1) * 8);
-      u[(i + 1) * 8 + 5] = i + 1; // model = item
+      f.set([x, 0, 0, 0, 1], i * 8);
+      u[i * 8 + 5] = i; // model = item
     });
     this.device.queue.writeBuffer(this.instances, 0, data);
     this.rebuild();
@@ -133,11 +129,11 @@ export class ModelPreview {
     this.device.queue.writeBuffer(this.lineVertex, 0, new Float32Array(all));
   }
 
-  /** Shared mesh buffers, model records and draw lists for the ground + the shown items. */
+  /** Shared mesh buffers, model records and draw lists for the shown items. */
   rebuild() {
-    if (!this.ground) return;
     const { device } = this;
-    const all = [this.ground, ...this.items];
+    const all = this.items;
+    if (!all.length) return;
     this.pool?.vertices.destroy();
     this.pool?.indices.destroy();
     this.pool = buildMeshPool(device, all.map((m) => m.mesh));
@@ -147,7 +143,7 @@ export class ModelPreview {
     const mu = new Uint32Array(mdata);
     all.forEach((m, i) => {
       const sphere = m.sphere ?? [0, 0, 0, 1];
-      writeModel(mf, mu, i, { sphere, impostorSphere: m.impostorSphere ?? sphere, impostorFrom: Infinity, impostorLayer: Math.max(0, i - 1), range: this.pool.ranges[i], shading: m.shading });
+      writeModel(mf, mu, i, { sphere, impostorSphere: m.impostorSphere ?? sphere, impostorFrom: Infinity, impostorLayer: i, range: this.pool.ranges[i], shading: m.shading });
     });
     device.queue.writeBuffer(this.models, 0, mdata);
     // lists: per shading variant every cluster of every item with it ((item << 12) | cluster), then the impostors
@@ -161,7 +157,7 @@ export class ModelPreview {
       return { start, count: entries.length - start };
     });
     const impostors = { start: entries.length, count: this.items.length };
-    for (let i = 1; i <= this.items.length; i++) entries.push(i);
+    for (let i = 0; i < this.items.length; i++) entries.push(i);
     this.lists.push(impostors);
     this.visible?.destroy();
     this.visible = device.createBuffer({ label: 'model lab visible clusters', size: Math.max(16, entries.length * 4), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
@@ -238,7 +234,7 @@ export class ModelPreview {
     const fwd = [Math.sin(o.yaw) * Math.cos(o.pitch), -Math.sin(o.pitch), -Math.cos(o.yaw) * Math.cos(o.pitch)];
     cam.position.set([o.target[0] - fwd[0] * o.distance, o.target[1] - fwd[1] * o.distance, o.target[2] - fwd[2] * o.distance]);
     cam.update();
-    this.frame.update(cam, time, {});
+    this.frame.update(cam, time, { showLevels: false, showGrid: this.showGrid });
     this.frame.setLights([]);
 
     const encoder = this.device.createCommandEncoder();
@@ -250,8 +246,7 @@ export class ModelPreview {
     if (this.objects.textureGroup && this.drawGroup && this.lists) {
       pass.setBindGroup(2, this.objects.textureGroup);
       for (let s = 0; s < SHADINGS.length; s++) {
-        // with impostors shown, only the ground (item 0) is drawn as a mesh: its clusters come first in its list
-        const count = this.showImpostors ? (this.ground.shading === SHADINGS[s] ? this.pool.ranges[0].clusterCount : 0) : this.lists[s].count;
+        const count = this.showImpostors ? 0 : this.lists[s].count; // impostors shown: no meshes
         if (!count) continue;
         pass.setPipeline(this.objects.pipelines[s]);
         pass.setBindGroup(1, this.drawGroup, [s * SLOT]);
@@ -276,19 +271,4 @@ export class ModelPreview {
     pass.end();
     this.device.queue.submit([encoder.finish()]);
   }
-}
-
-/** A round patch of forest floor (radius r meters), texture repeating every 2 m. */
-function groundMesh(layer, r) {
-  const b = new MeshBuilder();
-  const c = b.vertex([0, 0, 0], [0, 1, 0], [0, 0], { layer, ao: 1 });
-  const ring = b.vertexCount;
-  for (let k = 0; k <= 48; k++) {
-    const a = (k / 48) * Math.PI * 2;
-    const x = Math.cos(a) * r;
-    const z = Math.sin(a) * r;
-    b.vertex([x, 0, z], [0, 1, 0], [x / 2, z / 2], { layer, ao: 1 });
-  }
-  for (let k = 0; k < 48; k++) b.triangle(c, ring + k + 1, ring + k);
-  return b.build();
 }

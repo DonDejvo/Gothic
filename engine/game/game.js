@@ -8,7 +8,7 @@
 // F3 debug panel (stats + visualize, open by default), Esc closes the settings window (while it is open the game
 // keeps running but ignores movement keys). The profiler, texture and buffer viewers are engine windows. Everything the game creates on the GPU is destroyed by destroy() (engine/gpu/tracker.js owner).
 
-import { TerrainQuadtree } from '../world/quadtree.js';
+import { MIN_SQUARE, TerrainQuadtree } from '../world/quadtree.js';
 import { advanceHours, dayLight } from '../world/dayCycle.js';
 import { Camera } from '../camera/camera.js';
 import { FlyController } from '../camera/flyController.js';
@@ -70,7 +70,7 @@ export class Game {
     this.renderer = world.renderer;
     this.physics = world.physics;
     this.playerStart = world.player;
-    this.quadtree = new TerrainQuadtree(this.heightmap, { rootSize: WORLD_SIZE, minSize: 32 });
+    this.quadtree = new TerrainQuadtree(this.heightmap, { rootSize: WORLD_SIZE, minSize: MIN_SQUARE });
     this.camera = new Camera();
     this.fly = new FlyController();
     this.character = this.physics.createCharacter();
@@ -99,6 +99,8 @@ export class Game {
     const caveBounds = this.renderer.caves.bounds;
     const inCave = (x, z) => caveBounds.some((b) => x >= b[0] && x <= b[3] && z >= b[2] && z <= b[5]);
     this.flyWorld = { size: WORLD_SIZE, groundAt: (x, z) => (inCave(x, z) ? -Infinity : this.heightmap.sample(x, z)) };
+    // no sun glare with the camera underground (in a cave)
+    this.renderer.frame.groundAt = (x, z) => this.heightmap.sample(x, z);
     this.buildHud();
     this.keys = new AbortController();
     addEventListener('keydown', (e) => this.onKey(e), { signal: this.keys.signal });
@@ -250,7 +252,7 @@ export class Game {
     // terrain squares (CPU quadtree), unless culling is frozen (debug)
     if (!debugView.freezeCulling) {
       this.planeCount = extractPlanes(camera.viewProj, this.planes);
-      this.squareCount = this.quadtree.select(camera.position, this.planes, this.planeCount, graphics.terrainLod, this.squares, graphics.terrainDistance);
+      this.squareCount = this.quadtree.select(camera.position, this.planes, this.planeCount, graphics.terrainLod, this.squares, graphics.renderDistance);
       renderer.setTerrainSquares(this.squares, this.squareCount);
     }
     const t2 = performance.now();
@@ -258,7 +260,7 @@ export class Game {
     // time of day: runs on its own (24 real minutes per day); the game settings slider jumps to a time
     gameSettings.timeOfDay = advanceHours(gameSettings.timeOfDay, dt, gameSettings.timeSpeed);
     renderer.frame.setDayLight(dayLight(gameSettings.timeOfDay));
-    renderer.frame.viewDistance = graphics.terrainDistance;
+    renderer.frame.viewDistance = graphics.renderDistance;
     renderer.frame.update(camera, time, debugView);
     renderer.frame.setLights(this.torch.lights(camera.position));
     const o = renderer.objects.settings;
@@ -266,9 +268,9 @@ export class Game {
     o.showBvh = debugView.showBvh;
     o.showObjectBoxes = debugView.showObjectBoxes;
     o.lodScale = graphics.impostorScale;
-    o.maxDistance = graphics.objectDistance;
+    o.maxDistance = graphics.renderDistance;
     renderer.caves.settings.occlusion = debugView.occlusion;
-    renderer.caves.settings.maxDistance = graphics.terrainDistance; // caves: the terrain's render distance
+    renderer.caves.settings.maxDistance = graphics.renderDistance;
     renderer.foliage.radius = graphics.foliageDistance;
     renderer.near = camera.near;
     // GPU timestamps only while someone looks at them (profiler recording, debug stats shown)

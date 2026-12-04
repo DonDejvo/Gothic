@@ -2,7 +2,7 @@
 //
 // Per cave:
 //   1. cave graph -> shapes: a sphere per chamber, a tube per tunnel piece (between bend points)          (CPU)
-//   2. on a 3D grid around the cave (1 m), "rock" = below the ground AND outside the cave, with the edge
+//   2. on a 3D grid around the cave (2 m), "rock" = below the ground AND outside the cave, with the edge
 //      where the two meet rounded over FILLET meters (gen/caves/shaders/caveField.wgsl)                    (GPU)
 //   3. surface nets -> triangles of the rock surface = terrain + fillet + cave walls                        (CPU)
 //   4. keep only the part that is not plain terrain: where the cave is closer than FILLET + BAND           (CPU)
@@ -23,9 +23,9 @@ import shader from './shaders/caveField.wgsl?raw';
 import { surfaceNets } from './surfaceNets.js';
 import { Semantic } from '../../engine/io/mesh.js';
 
-export const CAVE_GENERATOR = 'cave@27'; // 27: ceilings only inward, 60 cm strip 2 cm under the terrain + skirt; 26: wall + ceiling noise, all sizes by radius; 25: ceiling noise (3 sizes, upper half only); 24: 1 m voxels (4x fewer triangles); 23: ground points moved onto the terrain along their normal (no flipped triangles); 22: mesh kept where the cave distance OR the terrain's hole mask says opening; 21: 30 cm band, exact triangle facing; 20: new caves: rock field with a fillet at the ground, mesh cut by the field, hole mask tiles
+export const CAVE_GENERATOR = 'cave@28'; // 28: 2 m voxels + 2 m terrain cells (mobile: 4x fewer triangles); 27: ceilings only inward, 60 cm strip 2 cm under the terrain + skirt; 26: wall + ceiling noise, all sizes by radius; 25: ceiling noise (3 sizes, upper half only); 24: 1 m voxels (4x fewer triangles); 23: ground points moved onto the terrain along their normal (no flipped triangles); 22: mesh kept where the cave distance OR the terrain's hole mask says opening; 21: 30 cm band, exact triangle facing; 20: new caves: rock field with a fillet at the ground, mesh cut by the field, hole mask tiles
 
-export const VOXEL = 1; // meters between grid corners (= the nearest terrain's 1 m cells; 0.5 m was 4x the triangles)
+export const VOXEL = 2; // meters between grid corners (= the full-detail terrain's 2 m cells; 1 m was 4x the triangles, too many for phones)
 const MAX_CORNERS = 12_000_000; // ~150 MB of field data; above this the voxel size grows
 const SMOOTH_JOIN = 1.5; // meters over which tunnels blend into chambers
 export const FILLET = 2; // meters over which the ground bends into a cave opening
@@ -283,8 +283,9 @@ export class CaveGenerator {
     const gx0 = ti0 * HOLE_TILE;
     const gz0 = tj0 * HOLE_TILE;
     // (from the first tile's corner to past both the last tile and the grid box)
-    const gw = Math.max((ti1 + 1) * HOLE_TILE, Math.ceil(hi[0])) - gx0 + 2;
-    const gh = Math.max((tj1 + 1) * HOLE_TILE, Math.ceil(hi[2])) - gz0 + 2;
+    // (+ 3: the 2 m terrain cell around the last point must be inside)
+    const gw = Math.max((ti1 + 1) * HOLE_TILE, Math.ceil(hi[0])) - gx0 + 3;
+    const gh = Math.max((tj1 + 1) * HOLE_TILE, Math.ceil(hi[2])) - gz0 + 3;
     const groundData = new Float32Array(gw * gh);
     for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) groundData[j * gw + i] = heightmap.at(gx0 + i, gz0 + j);
 

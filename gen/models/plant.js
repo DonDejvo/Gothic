@@ -15,8 +15,10 @@ export function buildPlant(p, layerOf) {
   const R = (a = 0, b = 1) => a + (b - a) * rng();
   const b = new MeshBuilder();
   const layer = layerOf(p.cardTexture);
-  const count = Math.max(2, Math.round(p.count));
-  const sizeK = 1;
+  // below Detail 1 (gen/models/detail.js): fewer, bigger cards with the same coverage; above 1 nothing changes
+  const thin = Math.min(1, p.detail);
+  const count = Math.max(2, Math.round(p.count * thin));
+  const sizeK = 1 / Math.sqrt(Math.max(thin, count / Math.max(2, p.count)));
   const center = [0, p.height * 0.5, 0];
   const radius = Math.max(p.radius, p.height * 0.5, 0.2);
   const m = {

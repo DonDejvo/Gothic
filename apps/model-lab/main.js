@@ -5,7 +5,7 @@ import { emptyManifest, recipeHash } from '@engine/io/manifest.js';
 import { loadTerrainSurface } from '@engine/render/terrainSurface.js';
 import { TextureGenerator } from '@gen/materials/generators.js';
 import { exportTexture, textureExportStatus } from '@gen/materials/export.js';
-import { MODEL_SCHEMAS, buildModel, buildModelMesh, checkCollider, checkModelParams, modelTextures, resolveModelParams } from '@gen/models/schemas.js';
+import { MODEL_SCHEMAS, buildModel, triangleBudget, buildModelMesh, checkCollider, checkModelParams, modelTextures, resolveModelParams } from '@gen/models/schemas.js';
 import { COLLIDER_TYPES, colliderLines } from '@gen/models/collider.js';
 import { ImpostorBaker } from '@gen/models/impostor.js';
 import { modelIndexEntry } from '@gen/models/index.js';
@@ -25,7 +25,6 @@ let root;
 /** @type {import('../engine/main.js').ToolContext} */
 let ctx;
 const $ = (id) => /** @type {HTMLElement} */ (root.querySelector(`#${id}`));
-const GROUND_TEXTURE = 'forest_dirt';
 
 const state = {
   recipe: /** @type {any} */ (null),
@@ -78,6 +77,15 @@ export async function mount(el, context) {
   baker = new ImpostorBaker(gpu.device);
   preview = new ModelPreview(gpu.device, /** @type {HTMLCanvasElement} */ ($('preview')));
   Object.assign(globalThis, { lab: { state, preview } });
+  $('grid').addEventListener('click', (e) => {
+    preview.showGrid = !preview.showGrid;
+    /** @type {HTMLElement} */ (e.currentTarget).classList.toggle('active', preview.showGrid);
+  });
+  $('collider').classList.toggle('active', preview.showCollider);
+  $('collider').addEventListener('click', (e) => {
+    preview.showCollider = !preview.showCollider;
+    /** @type {HTMLElement} */ (e.currentTarget).classList.toggle('active', preview.showCollider);
+  });
   setupBar();
   preview.isActive = ctx.isActive;
   await refreshTextures();
@@ -92,19 +100,18 @@ const entryById = (id) => state.recipe.models.find((m) => m.id === id);
 
 // ---------------------------------------------------------------- textures
 
-/** Every texture the models use + the preview ground; reloaded when that list changes or textures were generated. */
+/** Every texture the models use; reloaded when that list changes or textures were generated. */
 async function refreshTextures(force = false) {
   const ids = objectTextureIds(state.recipe);
   const key = ids.join(',');
   if (!force && key === state.layerKey) return;
   state.layerKey = key;
   const info = objectTexturesJson(state.recipe, state.lib);
-  const ground = state.lib.textures.find((t) => t.id === GROUND_TEXTURE);
-  info.layers.push({ id: GROUND_TEXTURE, color: ground?.params?.baseColor ?? '#5a4630', albedo: `textures/${GROUND_TEXTURE}.albedo.png`, normal: `textures/${GROUND_TEXTURE}.normal.png` });
+  if (!info.layers.length) return; // no models yet
   const surface = await loadTerrainSurface(preview.device, { ...info, maxLayers: 256, name: 'model lab textures' });
   const old = state.surface;
-  state.surface = surface; // object texture layers first (same numbers as in the meshes), ground last
-  preview.setTextures(surface, info.layers.length - 1);
+  state.surface = surface; // layers = the same numbers as in the meshes
+  preview.setTextures(surface);
   // the previous arrays are no longer bound anywhere (a reload made new ones): free them
   old?.albedo.destroy();
   old?.normal.destroy();
@@ -213,22 +220,29 @@ async function rebuildPreview(reframe = false) {
   const layerOf = (t) => Math.max(0, layers.indexOf(t));
   const variants = variantsOf(entry);
   const shown = state.variant < 0 ? variants : [variants[Math.min(state.variant, variants.length - 1)]];
-  const t0 = performance.now();
-  // every variant has its own impostor (like the export)
+  // the full mesh (exactly what Export writes); every variant has its own impostor (like the export)
   const built = shown.map((v) => {
     const { mesh, collider } = buildModel(v, layerOf);
     const sphere = modelIndexEntry(v, '', mesh.bounds).sphere;
     return { mesh, collider, shading: shadingOf(v, mesh), sphere, impostorSphere: sphere };
   });
-  const ms = performance.now() - t0;
   const b = built[0].mesh.bounds;
   const spacing = Math.max(b[3] - b[0], b[5] - b[2]) * 1.15;
   preview.setModels(built, spacing);
   preview.setColliders(built.map((it) => colliderLines(it.collider)), spacing);
   if (reframe) preview.frame_(b, built.length, spacing);
-  const shapes = built[0].collider.shapes;
-  const colliderText = shapes.length ? `collider: ${shapes.map((s) => s.type).join(' + ')}` : 'no collider (walk through)';
-  $('stats').textContent = `${built[0].mesh.indices.length / 3} triangles · ${(b[4] - b[1]).toFixed(1)} m tall · ${colliderText} · built in ${ms.toFixed(0)} ms${state.impostor ? ' · impostor (from ' + entry.impostorFrom + ' m in the game)' : ''}`;
+  // viewport statistics (like Blender's overlay): the shown level of the first shown variant
+  const m = built[0].mesh;
+  const tris = m.indices.length / 3;
+  const budget = triangleBudget(shown[0]);
+  const over = tris > budget;
+  const num = (n) => n.toLocaleString('en-US');
+  const row = (label, value, attrs = {}) => [h('span', null, label), h('span', attrs, value)];
+  $('stats').replaceChildren(
+    ...row('Vertices', num(m.vertexCount)),
+    ...row('Triangles', num(tris), over ? { class: 'over-budget', title: `Over the budget of ${num(budget)} for this model's type and size` } : {}),
+    ...row('Height', `${(b[4] - b[1]).toFixed(1)} m`),
+  );
   if (state.impostor && state.surface) {
     const atlases = [];
     for (const it of built) atlases.push(await baker.bakeRaw(it.mesh, it.sphere, state.surface));
@@ -241,11 +255,12 @@ async function rebuildPreview(reframe = false) {
     ...variants.map((v, i) => h('button', { class: state.variant === i ? 'active' : '', title: v.id, onclick: () => ((state.variant = i), rebuildPreview(true), renderAll()) }, String(i + 1))),
     n > 1 ? h('button', { class: state.variant < 0 ? 'active' : '', onclick: () => ((state.variant = -1), rebuildPreview(true), renderAll()) }, 'All') : null,
   );
-  $('lods').replaceChildren(
+  $('view-mode').replaceChildren(
     ...[false, true].map((imp) =>
-      h('button', { class: state.impostor === imp ? 'active' : '', title: imp ? 'bake the impostors now (8 side pictures + 1 from above, per variant) and show them like the game does far away; orbit to see the views blend' : 'the full mesh', onclick: () => ((state.impostor = imp), rebuildPreview(), renderAll()) }, imp ? 'Impostor' : 'Mesh'),
+      h('button', { class: state.impostor === imp ? 'active' : '', title: imp ? 'Bake the impostors now and show them like the game does far away' : 'The full mesh (what Export writes)', onclick: () => ((state.impostor = imp), rebuildPreview(), renderAll()) }, imp ? 'Impostor' : 'Mesh'),
     ),
   );
+
 }
 
 // ---------------------------------------------------------------- parameters
@@ -307,7 +322,6 @@ function colliderSection(entry) {
     c.type === 'capsule' ? field('radius (m)', numberControl({ min: 0.02, max: 5, step: 0.01 }, c.radius ?? 0.3, (v) => set({ ...c, radius: v }))) : null,
     c.type === 'capsule' ? field('height (m)', numberControl({ min: 0.1, max: 40, step: 0.05 }, c.height ?? 2, (v) => set({ ...c, height: v }))) : null,
     c.type === 'box' ? field('fit', numberControl({ min: 0.1, max: 1.5, step: 0.05 }, c.fit ?? 0.9, (v) => set({ ...c, fit: v })), 'box = model bounds x this') : null,
-    h('label', { class: 'dim' }, h('input', { type: 'checkbox', checked: preview.showCollider, onchange: (e) => (preview.showCollider = e.target.checked) }), ' Show collider (orange wireframe)'),
   );
 }
 

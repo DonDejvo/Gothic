@@ -2,17 +2,19 @@
 // object colliders) as Rapier colliders, and the player as Rapier's kinematic character controller (walking on
 // slopes, sliding along walls, stepping onto small ledges, sticking to the ground downhill: all done by Rapier).
 //
-// Terrain: 64 m chunks, each a Rapier heightfield. A chunk with part of a cave opening is a triangle mesh instead
+// Terrain: 64 m chunks, each a Rapier heightfield with the full-detail terrain mesh's 2 m cells (TERRAIN_STEP: the
+// collider is the drawn ground, not the finer 1 m heightmap). A chunk with part of a cave opening is a triangle mesh instead
 // (Rapier heightfields can't have holes): the terrain's triangles cut along the opening's edge (the hole mask of
 // world/caves.json), the cave mesh (a separate collider) continues from there. Objects: each placed object's collider shapes from
 // models/models.json (capsules, convex hulls, triangle meshes), moved / turned / scaled into the world.
 
 import RAPIER from '@dimforge/rapier3d-compat';
+import { TERRAIN_STEP } from '../world/quadtree.js';
 
 const CHUNK = 64;
 const HOLE_TILE = 32;
 // keep the terrain where the hole mask is above this (meters): a few cm into the opening, so no gap is left
-// between the terrain's cut edge (straight across each 1 m cell) and the cave mesh (which reaches 60 cm out)
+// between the terrain's cut edge (straight across each 2 m cell) and the cave mesh (which reaches 60 cm out)
 const HOLE_KEEP = -0.05;
 const GRAVITY = 22;
 
@@ -36,6 +38,8 @@ export class Physics {
     const W = heightmap.width;
     const at = (i, j) => heightmap.data[Math.min(heightmap.height - 1, j) * W + Math.min(W - 1, i)];
     const cells = W - 1;
+    // samples per collider cell: the drawn mesh's 2 m cells (1 if the heightmap doesn't divide into them)
+    const st = cells % TERRAIN_STEP === 0 && (heightmap.height - 1) % TERRAIN_STEP === 0 ? TERRAIN_STEP : 1;
     // hole mask at terrain vertex (i, j) in meters (> 0 = terrain); vertices fall exactly on mask samples
     const tiles = new Map((holes?.tiles ?? []).map(([i, j], k) => [`${i},${j}`, k]));
     const S = holes?.samples ?? 129;
@@ -63,14 +67,16 @@ export class Physics {
         for (let tj = Math.floor(cz / HOLE_TILE); tj <= Math.floor((cz + nz) / HOLE_TILE) && !holed; tj++) {
           for (let ti = Math.floor(cx / HOLE_TILE); ti <= Math.floor((cx + nx) / HOLE_TILE); ti++) if (tiles.has(`${ti},${tj}`)) holed = true;
         }
+        const mx = nx / st; // collider cells
+        const mz = nz / st;
         if (!holed) {
           // heightfield: heights column by column (x step major, z step minor), centered on its translation
-          const hf = new Float32Array((nx + 1) * (nz + 1));
-          for (let i = 0; i <= nx; i++) for (let j = 0; j <= nz; j++) hf[i * (nz + 1) + j] = at(cx + i, cz + j);
-          const desc = RAPIER.ColliderDesc.heightfield(nz, nx, hf, { x: nx, y: 1, z: nz }).setTranslation(cx + nx / 2, 0, cz + nz / 2);
+          const hf = new Float32Array((mx + 1) * (mz + 1));
+          for (let i = 0; i <= mx; i++) for (let j = 0; j <= mz; j++) hf[i * (mz + 1) + j] = at(cx + i * st, cz + j * st);
+          const desc = RAPIER.ColliderDesc.heightfield(mz, mx, hf, { x: nx, y: 1, z: nz }).setTranslation(cx + nx / 2, 0, cz + nz / 2);
           this.world.createCollider(desc);
         } else {
-          const mesh = cutTerrain(cx, cz, nx, nz, at, maskAt);
+          const mesh = cutTerrain(cx, cz, mx, mz, at, maskAt, st);
           if (mesh.indices.length) this.world.createCollider(RAPIER.ColliderDesc.trimesh(mesh.vertices, mesh.indices));
         }
         this.colliders++;
@@ -253,18 +259,21 @@ export class Character {
  * @param {number} cz
  * @param {number} nx  cells
  * @param {number} nz
- * @param {(i: number, j: number) => number} at      height at vertex
- * @param {(i: number, j: number) => number} maskAt  hole mask at vertex (meters, < 0 = opening)
+ * @param {(i: number, j: number) => number} at      height at heightmap sample (i, j)
+ * @param {(i: number, j: number) => number} maskAt  hole mask at heightmap sample (i, j) (meters, < 0 = opening)
+ * @param {number} [step]  samples (= meters) per cell side
  */
-export function cutTerrain(cx, cz, nx, nz, at, maskAt) {
+export function cutTerrain(cx, cz, nx, nz, at, maskAt, step = 1) {
   const verts = [];
   const sv = [];
   const grid = new Int32Array((nx + 1) * (nz + 1));
   for (let j = 0; j <= nz; j++) {
     for (let i = 0; i <= nx; i++) {
       grid[j * (nx + 1) + i] = verts.length / 3;
-      verts.push(cx + i, at(cx + i, cz + j), cz + j);
-      sv.push(HOLE_KEEP - maskAt(cx + i, cz + j)); // <= 0 = keep
+      const x = cx + i * step;
+      const z = cz + j * step;
+      verts.push(x, at(x, z), z);
+      sv.push(HOLE_KEEP - maskAt(x, z)); // <= 0 = keep
     }
   }
   const cache = new Map();

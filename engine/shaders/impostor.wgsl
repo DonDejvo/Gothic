@@ -129,6 +129,6 @@ fn fs(input: VsOut) -> @location(0) vec4f {
   let albedo = pow(color.rgb / max(color.a, 1e-3), vec3f(2.2)); // the atlas is premultiplied (transparent = 0)
   let n = rotateYaw(normalize(normal + vec3f(0.0, 1e-4, 0.0)), input.yaw);
   var c = shade(albedo, n, 1.0, input.world, input.daylight, vec3f(0.0));
-  c = mix(c, applyFog(c, input.world), input.daylight);
+  c = mix(c, applyFog(c, input.world), caveFogWeight(input.daylight, input.world));
   return vec4f(toDisplay(c), 1.0);
 }

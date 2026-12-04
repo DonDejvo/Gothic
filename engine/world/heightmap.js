@@ -1,4 +1,5 @@
 import { gridToFloat32 } from '../io/grid.js';
+import { TERRAIN_STEP } from './quadtree.js';
 
 /** CPU copy of the terrain heights. Same values as the GPU texture. */
 export class Heightmap {
@@ -45,22 +46,27 @@ export class Heightmap {
   }
 
   /**
-   * Height on the terrain exactly as it is drawn: the 1 m cell (i, j) is the triangles (i,j)(i,j+1)(i+1,j) and
-   * (i+1,j)(i,j+1)(i+1,j+1) (engine/render/terrainPass.js). Differs from sample() (bilinear) by meters on cliffs;
-   * whatever must meet the drawn terrain (cave rims) uses this.
+   * Height on the terrain exactly as it is drawn at full detail: cells of `step` samples (default TERRAIN_STEP m),
+   * cell (i, j) = the triangles (i,j)(i,j+1)(i+1,j) and (i+1,j)(i,j+1)(i+1,j+1) (engine/render/terrainPass.js).
+   * Differs from sample() (bilinear) by meters on cliffs; whatever must meet the drawn terrain (cave rims) uses this.
+   * @param {number} x
+   * @param {number} z
+   * @param {number} [step]  samples per cell side
    */
-  sampleTriangle(x, z) {
-    const fx = x / this.spacing;
-    const fz = z / this.spacing;
+  sampleTriangle(x, z, step = Math.max(1, Math.round(TERRAIN_STEP / this.spacing))) {
+    const fx = x / this.spacing / step;
+    const fz = z / this.spacing / step;
     const i = Math.floor(fx);
     const j = Math.floor(fz);
     const tx = fx - i;
     const tz = fz - j;
+    const i0 = i * step;
+    const j0 = j * step;
     if (tx + tz <= 1) {
-      const a = this.at(i, j);
-      return a + (this.at(i + 1, j) - a) * tx + (this.at(i, j + 1) - a) * tz;
+      const a = this.at(i0, j0);
+      return a + (this.at(i0 + step, j0) - a) * tx + (this.at(i0, j0 + step) - a) * tz;
     }
-    const d = this.at(i + 1, j + 1);
-    return d + (this.at(i, j + 1) - d) * (1 - tx) + (this.at(i + 1, j) - d) * (1 - tz);
+    const d = this.at(i0 + step, j0 + step);
+    return d + (this.at(i0, j0 + step) - d) * (1 - tx) + (this.at(i0 + step, j0) - d) * (1 - tz);
   }
 }

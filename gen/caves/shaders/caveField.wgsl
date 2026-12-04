@@ -21,7 +21,7 @@ struct Params {
   dims: vec4<u32>,      // corners per axis (x, y, z), w = number of shapes
   noise: vec4f,         // x = roughness amplitude (m), y = roughness size (m), z = smooth-join width (m), w = fillet (m)
   seed: vec4<u32>,      // x = seed, y = number of mask points
-  ground: vec4f,        // xy = world x, z of the ground patch's first sample (1 m apart)
+  ground: vec4f,        // xy = world x, z of the ground patch's first sample (samples 1 m apart)
   groundDims: vec4<u32>,// xy = samples per row, rows
 }
 
@@ -35,18 +35,24 @@ const FLOOR = 0.6; // flat floor this many radii below a chamber's center / a tu
 @group(0) @binding(5) var<storage, read> points: array<vec2f>;         // mask: world x, z
 @group(0) @binding(6) var<storage, read_write> maskOut: array<f32>;    // mask: cave(ground) - fillet
 
-// Terrain height exactly as the full-detail terrain mesh has it: two triangles per 1 m cell, split along the
+const TERRAIN_STEP = 2u; // meters between full-detail terrain mesh vertices (engine/world/quadtree.js)
+
+// Terrain height exactly as the full-detail terrain mesh has it: two triangles per 2 m cell, split along the
 // diagonal from (i+1, j) to (i, j+1) (engine/world/heightmap.js sampleTriangle, engine/render/terrainPass.js).
+// The patch's first sample sits on a 32 m tile corner, so its 2 m cells are the terrain's.
 fn groundAt(xz: vec2f) -> f32 {
+  let s = f32(TERRAIN_STEP);
   let n = vec2f(prm.groundDims.xy) - 1.0;
-  let q = clamp(xz - prm.ground.xy, vec2f(0.0), n - 1e-4);
-  let i = vec2<u32>(floor(q));
-  let f = q - vec2f(i);
+  let q = clamp(xz - prm.ground.xy, vec2f(0.0), n - s - 1e-4);
+  let c = floor(q / s) * s;
+  let i = vec2<u32>(c);
+  let f = (q - c) / s;
   let w = prm.groundDims.x;
+  let d = TERRAIN_STEP;
   let h00 = ground[i.y * w + i.x];
-  let h10 = ground[i.y * w + i.x + 1u];
-  let h01 = ground[(i.y + 1u) * w + i.x];
-  let h11 = ground[(i.y + 1u) * w + i.x + 1u];
+  let h10 = ground[i.y * w + i.x + d];
+  let h01 = ground[(i.y + d) * w + i.x];
+  let h11 = ground[(i.y + d) * w + i.x + d];
   if (f.x + f.y <= 1.0) {
     return h00 + (h10 - h00) * f.x + (h01 - h00) * f.y;
   }
@@ -138,16 +144,17 @@ fn caveShape(p: vec3f) -> vec3f {
 
 // Walls and ceilings (natural caves, not round train tunnels): noise in three sizes, stretched vertically so it
 // hangs down. Everything scales with the local radius r (bigger halls = bigger features), sizes never below what
-// the 1 m grid can show:
+// the grid can show (2 grid steps for lumps / ribs, 1.3 for bumps; grid step = prm.origin.w, 2 m):
 //   big lumps:   spacing 0.7 r, amplitude 0.3 r    (12 m hall: +-3.6 m, 4.5 m tunnel: +-1.35 m)
 //   rock ribs:   spacing 0.25 r, amplitude 0.11 r  (1 - |noise| = sharp crests: ridges)
 //   small bumps: spacing 0.1 r, amplitude 0.035 r
 // > 0 = more rock (the surface comes in), < 0 = it goes out.
 fn wallNoise(p: vec3f, r: f32) -> f32 {
   let q = vec3f(p.x, p.y * 0.55, p.z); // vertical stretch
-  let big = noise3(q / max(r * 0.7, 2.0) + vec3f(11.3, 5.1, 7.7));
-  let rib = 1.0 - abs(noise3(q / max(r * 0.25, 2.0) + vec3f(37.1, 2.9, 19.4)));
-  let small = noise3(q / max(r * 0.1, 1.3) + vec3f(71.9, 13.3, 3.1));
+  let g = prm.origin.w;
+  let big = noise3(q / max(r * 0.7, 2.0 * g) + vec3f(11.3, 5.1, 7.7));
+  let rib = 1.0 - abs(noise3(q / max(r * 0.25, 2.0 * g) + vec3f(37.1, 2.9, 19.4)));
+  let small = noise3(q / max(r * 0.1, 1.3 * g) + vec3f(71.9, 13.3, 3.1));
   return r * (0.3 * big + 0.11 * (rib * rib - 0.35) + 0.035 * small);
 }
 

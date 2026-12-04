@@ -15,7 +15,11 @@
 import { hash2 } from '../../engine/math/rng.js';
 import { OBJECT_FLOATS } from './scatter.js';
 
-export const CAVE_SCATTER_GENERATOR = 'cave-scatter@2'; // 2: on the new cave mesh, nothing at openings
+export const CAVE_SCATTER_GENERATOR = 'cave-scatter@3'; // 3: no ceiling objects under thin rock; 2: on the new cave mesh, nothing at openings
+
+/** Ceiling objects (roots) need this much rock above them (m): their tops reach into the ceiling and would poke out of
+ * the terrain where it is drawn coarser (far away: much coarser) than the heightmap. */
+const CEILING_MIN_ROCK = 1.5;
 
 /** Same falloff as engine/shaders/cave.wgsl: daylight at `depth` meters below the terrain surface. */
 export const caveDaylight = (depth) => Math.exp(-Math.max(0, depth) / 3);
@@ -82,6 +86,7 @@ export function scatterCaves(caves, rules, models, groundAt, seed) {
           const model = choices[Math.floor(hash2(t, k * 7 + 5, s0) * choices.length) % choices.length];
           // floor objects sink in a little (no floating on bumps); ceiling objects hang from the point
           const y = surface === 'floor' ? p[1] - 0.05 * scale : p[1];
+          if (surface === 'ceiling' && groundAt(p[0], p[2]) - y < CEILING_MIN_ROCK) continue;
           const darkness = 1 - caveDaylight(groundAt(p[0], p[2]) - y);
           out.push(round2(p[0]), round2(y), round2(p[2]), round3(yaw), round3(scale), model, round3(darkness), 0);
           perModel[rule.model] = (perModel[rule.model] ?? 0) + 1;

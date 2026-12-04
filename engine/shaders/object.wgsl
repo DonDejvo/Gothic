@@ -65,6 +65,8 @@ struct VsOut {
   @location(7) @interpolate(flat) yaw: f32,
   @location(8) @interpolate(flat) flags: u32,
   @location(9) @interpolate(flat) daylight: f32, // 1 outside, toward 0 deep in a cave
+  // debug grid (as cave.wgsl): (1,0,0), (0,1,0), (0,0,1) at the triangle's 3 corners; one component is 0 along each edge
+  @location(10) bary: vec3f,
 }
 
 // Wind: the whole object leans with slow gusts, the tips flutter faster. weight 0 = never moves.
@@ -102,6 +104,9 @@ fn vs(@builtin(vertex_index) corner: u32, @builtin(instance_index) instance: u32
   o.uv = input.uv;
   o.layer = input.extra.x;
   o.ao = f32(input.extra.z) / 255.0;
+  // each triangle = 3 consecutive vertex runs (no index reuse): corner % 3 is its corner
+  let k = corner % 3u;
+  o.bary = vec3f(f32(k == 0u), f32(k == 1u), f32(k == 2u));
   o.clip = frame.viewProj * vec4f(world, 1.0);
   return o;
 }
@@ -133,6 +138,9 @@ fn fs(input: VsOut) -> @location(0) vec4f {
   let dp2 = dpdy(input.world);
   let duv1 = dpdx(input.uv);
   let duv2 = dpdy(input.uv);
+  // debug grid: triangle edges ~1 pixel wide (fwidth = how much bary changes per pixel)
+  let be = input.bary / max(fwidth(input.bary), vec3f(1e-4));
+  let edgeLine = 1.0 - clamp(min(be.x, min(be.y, be.z)), 0.0, 1.0);
   var albedo: vec3f;
   var ao = input.ao;
   if (SHADING == 2u) {
@@ -174,6 +182,9 @@ fn fs(input: VsOut) -> @location(0) vec4f {
   albedo = pow(albedo, vec3f(2.2)); // sRGB -> linear
   // in caves like the cave walls (cave.wgsl): less sun / sky light the deeper, and the outdoor fog fades out
   var color = shade(albedo, n, ao, input.world, input.daylight, vec3f(0.0));
-  color = mix(color, applyFog(color, input.world), input.daylight);
+  color = mix(color, applyFog(color, input.world), caveFogWeight(input.daylight, input.world));
+  if (frame.debug.y > 0.5) {
+    color = withGrid(color, edgeLine);
+  }
   return vec4f(toDisplay(color), 1.0);
 }

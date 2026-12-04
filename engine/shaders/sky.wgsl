@@ -31,16 +31,17 @@ fn fs(input: VsOut) -> @location(0) vec4f {
     input.ndc.y * frame.camUp.w * frame.camUp.xyz
   );
 
-  var color = mix(frame.skyHorizon.rgb, frame.skyZenith.rgb, pow(max(dir.y, 0.0), 0.6));
-  if (dir.y < 0.0) {
-    color = frame.skyHorizon.rgb * 0.9;
-  }
+  var color = skyColor(dir); // = the fog's color (common/fog.wgsl)
   let s = max(dot(dir, frame.sunDir.xyz), 0.0);
   // the sun (by night the moon: frame.sunDir/sunColor are the moon then): a disc + glow; the moon's disc is
   // bigger and pale, as it is so much dimmer than the sun
   let night = frame.fog.w;
   let disc = mix(pow(s, 800.0) * 6.0, smoothstep(0.9993, 0.9996, s) * 12.0, night);
-  color += frame.sunColor.rgb * (disc + pow(s, 12.0) * 0.12);
+  color += frame.sunColor.rgb * disc;
+  // glare (looking into the sun by day, frame.sunDir.w): only a wider, warm glow around the sun (the disc itself
+  // stays as it is: looking straight at it must not be unpleasant)
+  let glare = frame.sunDir.w;
+  color += frame.sunColor.rgb * glare * (pow(s, 60.0) * 0.12 + pow(s, 6.0) * 0.1) * GLARE_WARM;
   // stars: random points on a fixed grid of directions, twinkling, only above the horizon and only at night
   if (night > 0.0 && dir.y > 0.0) {
     let g = dir * 220.0;

@@ -27,13 +27,14 @@ export const debugView = {
   showMap: false,
 };
 
-// Defaults for a phone-sized budget: the world is 2 km across, so 1 km of terrain (fog closing in over its last
-// 30%) shows most of it; past 500 m trees are tiny impostors anyway; Half textures = 1/4 of their memory.
+// Defaults for a phone-sized budget: 500 m with the fog closing in over its last 30% (Gothic-like: the fog hides the
+// far world, which also keeps the world from looking small). ONE render distance for terrain, caves and objects (user decision): objects stopping earlier left bare
+// hills, objects reaching farther would stand in the fog. Far trees are impostors (one quad each): cheap.
+// Half textures = 1/4 of their memory.
 export const GRAPHICS_DEFAULTS = Object.freeze({
   renderScale: 2,
-  terrainDistance: 1000,
+  renderDistance: 500,
   terrainLod: 1,
-  objectDistance: 500,
   impostorScale: 1,
   foliageDistance: 100,
   textureQuality: 1,
@@ -49,12 +50,11 @@ export const GRAPHICS_DEFAULTS = Object.freeze({
  */
 export const GRAPHICS_FIELDS = [
   { group: 'Display', key: 'renderScale', label: 'Render scale', min: 0.25, max: 3, step: 0.25, unit: 'x', hint: 'pixels rendered per CSS pixel, never more than the screen has; higher = sharper, slower' },
-  { group: 'Terrain', key: 'terrainDistance', label: 'Render distance', min: 100, max: 3000, step: 50, unit: 'm', hint: 'farther terrain is not drawn; the fog closes in before it' },
-  { group: 'Terrain', key: 'terrainLod', label: 'LOD', min: 0.1, max: 4, step: 0.05, unit: '', hint: 'a terrain tile splits into finer tiles when the camera is closer than its size × this' },
-  { group: 'Objects', key: 'objectDistance', label: 'Render distance', min: 100, max: 3000, step: 50, unit: 'm', hint: 'trees, rocks etc. farther away are not drawn' },
-  { group: 'Objects', key: 'impostorScale', label: 'Impostor distance', min: 0, max: 3, step: 0.05, unit: 'x', hint: "× each model's own distance where its full mesh turns into a flat picture (trees: 120 m); 0 = pictures only" },
+  { group: 'Display', key: 'renderDistance', label: 'Render distance', min: 100, max: 1000, step: 25, unit: 'm', hint: 'terrain, caves and objects farther away are not drawn; the fog closes in before it' },
+  { group: 'Terrain', key: 'terrainLod', label: 'Terrain LOD', min: 0.5, max: 2, step: 0.05, unit: 'x', hint: 'how far the ground keeps its fine detail; higher = more detail, slower' },
+  { group: 'Objects', key: 'impostorScale', label: 'Object LOD', min: 0.5, max: 2, step: 0.05, unit: 'x', hint: 'how far trees, rocks etc. keep their full detail before turning into flat pictures (trees: 120 m at 1x); higher = more detail, slower' },
   { group: 'Textures', key: 'textureQuality', label: 'Texture quality', min: 0, max: 2, step: 1, unit: '', hint: 'terrain, object, foliage and water textures: half = 1/4 of the memory, quarter = 1/16; applies the next time the world loads', options: [0, 1, 2], labels: ['Full', 'Half', 'Quarter'] },
-  { group: 'Textures', key: 'impostorQuality', label: 'Impostor quality', min: 0, max: 1, step: 1, unit: '', hint: 'the far-away tree pictures: half = 1/4 of the memory; applies the next time the world loads', options: [0, 1], labels: ['Full', 'Half'] },
+  { group: 'Textures', key: 'impostorQuality', label: 'Far object quality', min: 0, max: 1, step: 1, unit: '', hint: 'the flat pictures of far trees, rocks etc.: half = 1/4 of the memory; applies the next time the world loads', options: [0, 1], labels: ['Full', 'Half'] },
   { group: 'Foliage', key: 'foliageDistance', label: 'Render distance', min: 0, max: 250, step: 10, unit: 'm', hint: 'grass, ferns, flowers: full density up to 15 m, thinner beyond; 0 = none' },
 ];
 

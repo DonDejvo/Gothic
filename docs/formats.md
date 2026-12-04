@@ -269,7 +269,7 @@ How caves are built (`gen/caves/caveGenerator.js`, world editor: "Build Geometry
    lower; weight walls 0.7, ceilings 1): noise in three sizes, stretched vertically, all scaled by the local radius r:
    lumps (spacing 0.7 r, amplitude 0.3 r), rock ribs (0.25 r, 0.11 r), bumps (0.1 r, 0.035 r): natural caves.
    Walls go both ways (wider in places); ceilings only come down (never higher: no breaking up through the ground).
-2. Rock field on a 1 m grid (GPU, `gen/caves/shaders/caveField.wgsl`): rock = below the ground AND outside the
+2. Rock field on a 2 m grid (GPU, `gen/caves/shaders/caveField.wgsl`): rock = below the ground AND outside the
    cave, the edge where they meet rounded over 2 m (`FILLET`): the ground bends smoothly into each opening. Nothing is
    built above the ground: a tunnel crossing the ground IS an entrance; chambers above the ground do nothing.
 3. Surface nets (CPU, `gen/caves/surfaceNets.js`) -> triangles facing the air (decided per grid edge, each 4-point

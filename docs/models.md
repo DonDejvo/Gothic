@@ -75,6 +75,17 @@ The switch distance is `impostorFrom` per model (trees 120 m).
   number of model types. Model lab: triangles sorted along a Z-order curve so each 64-triangle run is a compact
   patch (`gen/models/clusters.js`, ready for per-cluster culling later).
 - DONE: runtime ground foliage (grass, ferns, flowers), see CLAUDE.md status 10 and `engine/render/foliagePass.js`.
+- DONE (user decision 2026-12-04, models were too heavy for phones): one triangle rule for every generator,
+  `gen/models/detail.js`. Tolerance = 4% of the part's size, at most 3 cm, / the model's `detail` parameter (every
+  generator has it, default 1); tube sides from the radius, path points thinned to the tolerance (Douglas-Peucker),
+  rock subdivisions from the same rule, mushroom cap points / rings from its radius; trees leave out twigs thinner
+  than 0.4 x tolerance; below detail 1 fewer, bigger cards. Tree `sides` parameter removed. Before -> after (LOD 0):
+  pine 4612 -> 2542, spruce 5424 -> 2636, birch 3008 -> 1668, boulder 1280 -> 320, small mushrooms 1520 -> 470,
+  roots 1136 -> 246. Budget per type and size (`triangleBudget` in schemas.js; trees 150 / m height, max 2500):
+  the model lab shows the count red above it. Model lab preview: Mesh / Impostor, Grid (triangle edges), Collider
+  (orange wireframe), no ground, viewport statistics (vertices, triangles, height). No LODs (user decision
+  2026-12-04: regenerated LODs changed the shape, edge-collapse LODs were unusable; both removed): one full-detail
+  mesh per model + its impostor.
 - Later: hand-placed objects in the world editor, mushrooms.
 
 ## Milestone 1: culling with placeholder models (placeholders since replaced by the model lab)

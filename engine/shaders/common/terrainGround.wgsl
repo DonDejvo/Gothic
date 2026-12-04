@@ -29,7 +29,7 @@ struct Surface {
   colors: array<vec4f, 32>, // fallback / debug color of each layer (sRGB)
 }
 
-override CELLS: i32 = 32; // grid cells per square side
+override CELLS: i32 = 16; // grid cells per square side (engine/world/quadtree.js GRID_CELLS)
 const HOLE_TILE = 32.0;
 const HOLE_SAMPLES = 129;
 
@@ -38,18 +38,23 @@ fn heightAt(t: vec2<i32>) -> f32 {
   return heightValue(textureLoad(heightTex, clamp(t, vec2<i32>(0), maxT), 0).r);
 }
 
-// Height of the FULL-detail terrain mesh at xz: 1 m cells, each two triangles split along the diagonal from
+const TERRAIN_STEP = 2; // meters between vertices of the full-detail terrain mesh (quadtree.js TERRAIN_STEP)
+
+// Height of the FULL-detail terrain mesh at xz: 2 m cells, each two triangles split along the diagonal from
 // (i+1, j) to (i, j+1).
 fn heightTriangle(xz: vec2f) -> f32 {
-  let base = floor(xz);
-  let f = xz - base;
-  let t = vec2<i32>(base);
+  let g = xz / f32(TERRAIN_STEP);
+  let base = floor(g);
+  let f = g - base;
+  let t = vec2<i32>(base) * TERRAIN_STEP;
+  let dx = vec2<i32>(TERRAIN_STEP, 0);
+  let dz = vec2<i32>(0, TERRAIN_STEP);
   if (f.x + f.y <= 1.0) {
     let a = heightAt(t);
-    return a + (heightAt(t + vec2<i32>(1, 0)) - a) * f.x + (heightAt(t + vec2<i32>(0, 1)) - a) * f.y;
+    return a + (heightAt(t + dx) - a) * f.x + (heightAt(t + dz) - a) * f.y;
   }
-  let d = heightAt(t + vec2<i32>(1, 1));
-  return d + (heightAt(t + vec2<i32>(0, 1)) - d) * (1.0 - f.x) + (heightAt(t + vec2<i32>(1, 0)) - d) * (1.0 - f.y);
+  let d = heightAt(t + dx + dz);
+  return d + (heightAt(t + dz) - d) * (1.0 - f.x) + (heightAt(t + dx) - d) * (1.0 - f.y);
 }
 
 // Cracks: on a side that touches a coarser neighbor (its vertices are 2^diff of ours apart), each vertex
@@ -155,8 +160,8 @@ fn holeMask(xz: vec2f) -> f32 {
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y) * 2.0 - 1.0;
 }
 
-// Slope (dh/dx, dh/dz) from the 4 height samples around this point, at full 1 m detail no matter
-// how coarse the square's mesh is, so lighting doesn't change when a square switches level.
+// Slope (dh/dx, dh/dz) from the 4 height samples around this point, at the heightmap's 1 m detail no matter
+// how coarse the square's mesh is (even the finest mesh has 2 m cells), so lighting doesn't change when a square switches level.
 fn terrainSlope(xz: vec2f) -> vec2f {
   let base = floor(xz);
   let f = xz - base;

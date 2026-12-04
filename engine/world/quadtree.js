@@ -1,8 +1,9 @@
 // Terrain quadtree: picks which squares to draw and at which size.
 //
 // Level 0 is the whole world (one 2048 m square). Each level splits every square into 4,
-// down to the smallest squares (32 m). Every square is drawn with the same 33x33 grid mesh,
-// so a 32 m square has 1 m between vertices and a 2048 m square has 64 m.
+// down to the smallest squares (32 m). Every square is drawn with the same 17x17 grid mesh,
+// so a 32 m square has 2 m between vertices and a 2048 m square has 128 m (the heightmap keeps its 1 m samples:
+// lighting / texturing still use them per pixel, only the mesh skips every other one).
 //
 // Per frame: start at the root; if the camera is close compared to the square's size, split
 // it into 4 children and look at each; otherwise draw it. Squares outside the view are dropped
@@ -16,7 +17,11 @@
 
 import { OUTSIDE, testBox } from '../math/frustum.js';
 
-export const GRID_CELLS = 32; // cells per square side (33x33 vertices)
+export const GRID_CELLS = 16; // cells per square side (17x17 vertices)
+export const MIN_SQUARE = 32; // meters, the smallest square
+/** Meters between vertices of the full-detail terrain mesh (the smallest squares). Everything that must meet the
+ * drawn terrain exactly (physics, cave rims, the cave field's ground) uses triangles of this size. */
+export const TERRAIN_STEP = MIN_SQUARE / GRID_CELLS;
 
 /**
  * The 4th instance float: level (3 bits) + for the west, east, north, south side how many levels coarser
@@ -38,7 +43,7 @@ export class TerrainQuadtree {
    * @param {import('./heightmap.js').Heightmap} heightmap
    * @param {{ rootSize?: number, minSize?: number }} [options]
    */
-  constructor(heightmap, { rootSize = 2048, minSize = 32 } = {}) {
+  constructor(heightmap, { rootSize = 2048, minSize = MIN_SQUARE } = {}) {
     this.rootSize = rootSize;
     this.minSize = minSize;
     this.levelCount = Math.log2(rootSize / minSize) + 1;

@@ -28,6 +28,27 @@ fn renderEdge(dist: f32) -> f32 {
   return smoothstep(0.7 * d, d, dist);
 }
 
+// How much of the outdoor fog a surface in a cave gets: daylight = 1 outside, toward 0 deep inside (no fog there:
+// inside a cave you look at walls a few meters away). But anything seen from 40 m and farther gets it all the same,
+// and everything fades out at the render distance: a cave object seen from far outside (roots through a thin
+// ceiling, a cave opening) is never a black dot in the fog.
+fn caveFogWeight(daylight: f32, world: vec3f) -> f32 {
+  let dist = length(world - frame.camPos.xyz);
+  return max(max(daylight, smoothstep(40.0, 120.0, dist)), renderEdge(dist));
+}
+
+// The sky's color in direction dir (sky.wgsl draws this + sun disc + stars). The fog uses the same color, so
+// whatever is fully fogged (the end of the render distance) is exactly the sky behind it: it dissolves into it.
+fn skyColor(dir: vec3f) -> vec3f {
+  // above the horizon: toward the zenith color; below: slowly a little darker. Continuous at the horizon (a jump
+  // there showed as a line across every fogged cliff at eye height).
+  let up = pow(max(dir.y, 0.0), 0.6);
+  let down = smoothstep(0.0, 0.3, -dir.y) * 0.1;
+  let color = mix(frame.skyHorizon.rgb, frame.skyZenith.rgb, up) * (1.0 - down);
+  let s = max(dot(dir, frame.sunDir.xyz), 0.0);
+  return color + frame.sunColor.rgb * pow(s, 12.0) * 0.12; // glow around the sun
+}
+
 fn applyFog(color: vec3f, world: vec3f) -> vec3f {
   if (frame.water.x > 0.5) {
     return underwaterFog(color, length(world - frame.camPos.xyz));
@@ -46,9 +67,5 @@ fn applyFog(color: vec3f, world: vec3f) -> vec3f {
   // drawn terrain is never a hard edge
   amount = max(amount, renderEdge(dist));
 
-  // fog looking toward the sun is brighter and warmer
-  let dir = toP / max(dist, 1e-4);
-  let toSun = pow(max(dot(dir, frame.sunDir.xyz), 0.0), 8.0);
-  let fogColor = mix(frame.skyHorizon.rgb, frame.sunColor.rgb * 0.4, toSun * 0.5);
-  return mix(color, fogColor, amount);
+  return mix(color, skyColor(toP / max(dist, 1e-4)), amount);
 }

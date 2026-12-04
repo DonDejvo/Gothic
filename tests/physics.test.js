@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createPhysics } from '../engine/physics/physics.js';
 
-/** A heightmap { width, height, data } from a function of the sample position (1 m apart). */
+/** A heightmap { width, height, data } from a function of the sample position (1 m apart; odd sizes = whole 2 m cells). */
 const heightmap = (n, f) => {
   const data = new Float32Array(n * n);
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) data[j * n + i] = f(i, j);
@@ -26,17 +26,18 @@ beforeAll(async () => {
 
 describe('physics (Rapier)', () => {
   it('the terrain collider matches the heightmap (heightfield layout and placement)', async () => {
-    const hm = heightmap(150, (i, j) => i * 0.3 + j * 0.1 + Math.sin(i * 0.2) * 2);
+    const hm = heightmap(151, (i, j) => i * 0.3 + j * 0.1 + Math.sin(i * 0.2) * 2);
     const p = await make(hm);
     p.finish();
-    for (const [i, j] of [[3, 5], [70, 20], [100, 130], [64, 64], [140, 10]]) {
+    for (const [i, j] of [[4, 6], [70, 20], [100, 130], [64, 64], [140, 10]]) {
+      // collider vertices every 2 m (the drawn mesh's cells), so only even points sit on one;
       // 1 cm off the grid point (a ray exactly through a heightfield vertex can slip between its triangles)
-      expect(Math.abs(p.surfaceBelow(i + 0.01, j + 0.01) - hm.data[j * 150 + i])).toBeLessThan(0.03);
+      expect(Math.abs(p.surfaceBelow(i + 0.01, j + 0.01) - hm.data[j * 151 + i])).toBeLessThan(0.03);
     }
   });
 
   it('walking straight on flat ground goes straight: no sideways push', async () => {
-    const p = await make(heightmap(200, () => 10));
+    const p = await make(heightmap(201, () => 10));
     p.finish();
     const c = p.createCharacter();
     c.place([40, 10.2, 100]);
@@ -52,7 +53,7 @@ describe('physics (Rapier)', () => {
 
   it('walks up a 20° slope, a 70° slope stops it, jumping works', async () => {
     const s20 = Math.tan((20 * Math.PI) / 180);
-    const p = await make(heightmap(150, (i) => (i < 80 ? i * s20 : 80 * s20 + (i - 80) * Math.tan((70 * Math.PI) / 180))));
+    const p = await make(heightmap(151, (i) => (i < 80 ? i * s20 : 80 * s20 + (i - 80) * Math.tan((70 * Math.PI) / 180))));
     p.finish();
     const c = p.createCharacter();
     c.place([30, 30 * s20 + 0.5, 70]);
@@ -67,7 +68,7 @@ describe('physics (Rapier)', () => {
   });
 
   it('trees (capsule colliders) block, plants (no collider) do not', async () => {
-    const p = await make(heightmap(100, () => 0));
+    const p = await make(heightmap(101, () => 0));
     const tree = { collider: { shapes: [{ type: 'capsule', a: [0, 0, 0], b: [0, 8, 0], r: 0.4 }] } };
     const fern = { collider: { shapes: [] } };
     p.addObjects(new Float32Array([30, 0, 30, 0, 1, 0, 0, 0, 30, 0, 20, 0, 1, 1, 0, 0]), [tree, fern]);

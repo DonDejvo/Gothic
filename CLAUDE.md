@@ -36,9 +36,9 @@ Don't propose redundant work (e.g. the same test done on both CPU and GPU).
   createEngineWindows): Texture Viewer (list left, several opened textures right), Buffer Viewer, Profiler (records
   the running game, `engine/game/running.js`; while recording every part of the frame is its own render pass
   (`renderer.splitPasses`): the GPU can only time whole passes, so normal play keeps them merged).
-- Settings: graphics (render scale, terrain render distance (also caves; caves have no LOD) + LOD (grid detail setting
-  tried and dropped by the user: little gain), object render distance + impostor distance
-  scale, foliage distance, texture quality + impostor quality (top mip levels left out when the world loads: Half =
+- Settings: graphics (render scale, render distance (ONE for terrain, caves and objects, user decision: separate
+  distances left bare hills; 100..1000 m, default 500 m), terrain LOD (grid detail setting tried and dropped by the user: little
+  gain; 0.5..2x), object LOD (= impostor distance scale, 0.5..2x; UI never says "impostor"), foliage distance, texture quality + far object quality (impostors; top mip levels left out when the world loads: Half =
   1/4 memory, Quarter = 1/16; ▶ Play reloads when they change); later shadows, dynamic lights) remembered by the engine, edited in
   File > Settings, same for all projects. Game settings (time of day + speed, walk / fly, fly speed) in memory
   only, edited in the game (F2). Both in `engine/game/settings.js`.
@@ -126,10 +126,13 @@ Recipes: the project's `recipes/{textures,terrain-types,world,models}.json`. Val
   a CPU `Float32Array` copy for collision, boxes and queries.
 - Vertex shader reads heights with `textureLoad` (exact texel, no filtering). Every grid vertex at
   every level lands on a texel, so GPU heights match the CPU copy exactly.
-- Quadtree: root 2048 m, smallest square 32 m (= 1 m per vertex), 7 levels.
+- Quadtree: root 2048 m, smallest square 32 m (= 2 m per vertex, user decision for mobile: 1 m was too detailed), 7 levels.
+  Everything that must meet the drawn ground uses the same 2 m triangles (`TERRAIN_STEP` in quadtree.js): physics
+  heightfield, `heightTriangle` / `sampleTriangle` (cave rims), the cave field's ground, foliage placement. Lighting and
+  texturing still read the 1 m heightmap per pixel.
   Split a square when `distance < size * 1.5`.
 - Min/max height per square (min/max pyramid) for the frustum box test: exported or computed at load (cheap).
-- Every selected square = one instance (corner x, z, size) of ONE shared 33x33 grid mesh,
+- Every selected square = one instance (corner x, z, size) of ONE shared 17x17 grid mesh,
   drawn with ONE instanced draw.
 - Normal map exported by the world editor (1 m spacing).
 - Cracks between levels: NO skirts (user decision: skirt walls stuck into cave entrances). After choosing the
@@ -191,7 +194,7 @@ GPU:
 ### Caves (status 6, user decisions)
 - Walls + ceilings (user decisions): multi-level noise (lumps, ribs, bumps), all scaled by the local radius (bigger
   halls = bigger features), weight walls 0.7, ceilings 1, floors 0 (flat, walkable); ceilings only inward (never higher); caveField.wgsl `wallNoise`.
-- Build Geometry: ONE mesh for all caves from a 1 m "rock" field (user decision: 0.5 m was 4x the terrain detail and too big; more detail on strong GPUs could be generated at runtime later) (below the ground AND outside the cave, the meeting
+- Build Geometry: ONE mesh for all caves from a 2 m "rock" field (user decisions: 0.5 m, then 1 m were too many triangles for phones; more detail on strong GPUs could be generated at runtime later) (below the ground AND outside the cave, the meeting
   edge rounded over 2 m = the ground bends into each opening); nothing above the ground; NO LOD meshes, no collars,
   no terrain vertex matching (those broke the terrain LOD before: never force terrain squares to full detail).
 - Openings: the terrain drops pixels by a 2D hole mask (32 m tiles, 0.25 m samples; only squares over such tiles use
@@ -230,7 +233,8 @@ Final light = `sunColor(t) * sunVisibility * N.L  +  skyColor(t) * skyVisibility
 - Forward rendering, as few render passes as possible.
 - Render resolution = CSS size x min(devicePixelRatio, render scale); render scale = graphics setting, default 2
   (user decision: 1.5 looked soft on ~3x phone screens).
-- Distance + height fog in every shader (hides far LOD and the world edge).
+- Distance + height fog in every shader (hides far LOD and the world edge). Fog color = the sky's color in that
+  direction (`skyColor` in common/fog.wgsl, also used by sky.wgsl): at the render distance everything dissolves into the sky.
 - Sky: fullscreen triangle after opaque geometry, only where depth is still the far plane.
 - In the running game: Debug panel (F3, open by default, `engine/debug/debugPanel.js`): stats (FPS, CPU / GPU ms, GPU memory = tracked textures +
   buffers summed, JS heap where the browser reports it,
@@ -243,7 +247,9 @@ Final light = `sunColor(t) * sunVisibility * N.L  +  skyColor(t) * skyVisibility
 - Dynamic shadows: 2 cascaded shadow maps for the sun (near range) + cube shadow map for the player's torch.
 - Many dynamic lights: clustered lighting (compute bins lights into a 3D screen grid).
 - Water: done (see status 9). Later maybe: Gerstner vertex waves, refraction, planar reflection.
-- Sun: lens flare + light shafts.
+- Sun: lens flare + light shafts. DONE: sun glare (user request): looking into the sun by day (not behind the hills
+  from the camera: horizon map on the CPU; not underground / under water) -> frame.sunDir.w 0..1 (`FrameUniforms.updateGlare`):
+  sky.wgsl draws the sun brighter + wider, `toDisplay` brightens the whole view. No extra pass.
 - Player: Gothic-style third-person walker (collisions: Rapier character controller, see status 12).
 
 ## Camera
@@ -370,7 +376,8 @@ tests/                     Vitest: quadtree, frustum, BVH, RNG, io round-trips
    drops objects within 1 m of one. Physics: 64 m chunks with an opening = triangle meshes cut along the mask
    (`cutTerrain`), + the cave mesh collider. Tests: tests/caves.test.js. Cave scatter (`gen/scatter/caveScatter.js`,
    terrain-types.json `caveScatter`: mushrooms / stones on floors, roots on ceilings, darkness by depth; nothing at
-   openings). Debug Grid = triangle edges, same look on terrain (cell sides + diagonal) and caves (corner = vertex_index % 3 -> barycentric lines), `withGrid` in common/color.wgsl.
+   openings). Debug Grid = triangle edges, same look on terrain (cell sides + diagonal) caves and objects (corner = vertex_index % 3 -> barycentric lines), `withGrid` in common/color.wgsl; model lab
+   preview: Grid button.
    Hi-Z fix (also objects): pixel -> texel via the texel's pixel size (uv x level size missed the last texel).
 7. DONE: lighting. One shading function `engine/shaders/common/lighting.wgsl` (shade(): sun + sky
    [scaled by "daylight"] + baked local light + dynamic lights + constant ambient, no shadows) used by terrain and caves.
@@ -415,6 +422,8 @@ tests/                     Vitest: quadtree, frustum, BVH, RNG, io round-trips
    `models/textures.json`. Scatter rules name model groups. Game: object.wgsl opaque / cutout (alpha cards) /
    triplanar (rocks), wind sway. Model lab user decisions: parametric branching, 2D card generators,
    simple wind.
+   DONE triangle budgets (user decisions, see docs/models.md): shared detail rule `gen/models/detail.js` + per-model
+   `detail` parameter + budget warning. No mesh LODs (user decision: tried and removed): full mesh + impostor only.
    DONE impostors (user decision, final: per VARIANT, 8 side pictures + 1 top, 64 px each in a 576 x 64 atlas;
    upright side quad facing the camera in xz blending the 2 nearest sides + flat top quad, only one drawn: side below 52.5° elevation, top from 52.5° (no fade);
    ALL impostors in ONE draw call); LOD 1 removed (only full mesh + impostor), trunk holes fixed

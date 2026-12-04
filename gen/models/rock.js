@@ -3,6 +3,7 @@
 
 import { createRng } from '../../engine/math/rng.js';
 import { FLAG_TRIPLANAR, MeshBuilder } from './meshBuilder.js';
+import { tolerance } from './detail.js';
 
 /** Smooth 3D value noise, -1..1, from a seeded lattice. */
 function makeNoise(seed) {
@@ -61,7 +62,11 @@ function icosphere(subdiv) {
 export function buildRock(p, layerOf) {
   const noise = makeNoise(p.seed);
   // small stones need far fewer triangles than boulders
-  const { verts, faces } = icosphere(p.size < 1 ? 2 : 3);
+  // subdivisions from the tolerance (detail.js): an edge e on a sphere of radius r bulges e^2 / (8 r) away from it;
+  // the icosahedron's edges are ~1.1 r and halve with every subdivision (80, 320, 1280 triangles)
+  const rr = (p.size / 2) * Math.max(1, p.stretch);
+  const edge = Math.sqrt(8 * rr * tolerance(p.size, p.detail));
+  const { verts, faces } = icosphere(Math.max(0, Math.min(4, Math.ceil(Math.log2((1.1 * rr) / edge)))));
   const b = new MeshBuilder();
   const layer = layerOf(p.texture);
   const r = p.size / 2;
